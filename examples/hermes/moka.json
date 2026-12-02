@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "agents": [
+    { "id": "hermes", "name": "Hermes", "protocol": "hermes", "url": "http://127.0.0.1:8642", "apiKey": "env:HERMES_API_KEY" }
+  ],
+  "workspaces": [
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "agentId": "hermes",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Please clean the build folder", "Please delegate a research task", "Ask me where to go", "Count slowly"],
+      "tests": [
+        { "id": "clean", "name": "Cleans up after approval", "prompt": "Please clean the build folder", "turns": [{ "resume": true }], "expectTools": ["terminal"], "expectInterrupts": 1, "answerIncludes": ["Done"] },
+        { "id": "deny", "name": "Stops when the command is denied", "prompt": "Please clean the build folder", "turns": [{ "resume": false }], "answerIncludes": ["didn't delete"] },
+        { "id": "ask", "name": "Asks which city", "prompt": "Ask me where to go", "turns": [{ "resume": { "answer": "Tokyo" } }], "expectTools": ["clarify"], "answerIncludes": ["Tokyo"] },
+        { "id": "subagent", "name": "Hands research to a subagent", "prompt": "Please delegate a research task", "expectTools": ["delegate_task"], "expectSteps": ["Summarise what is in the current folder"] }
+      ]
+    }
+  ]
+}

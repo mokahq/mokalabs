@@ -1,5 +1,5 @@
 import { streamChat } from "./api";
-import type { ForkMeta, Part, UiMessage } from "./types";
+import type { AgentStepRef, ForkMeta, Part, UiMessage } from "./types";
 
 export function uid(prefix = "m"): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -25,6 +25,8 @@ export async function runTurn(options: {
   forkOf?: ForkMeta;
   /** The Search button is on: the model gets web_search and web_fetch. */
   webSearch?: boolean;
+  /** LangGraph time-travel: continue from this checkpoint. */
+  agentCheckpoint?: string;
   signal: AbortSignal;
   onUpdate: (message: UiMessage) => void;
 }): Promise<RunResult> {
@@ -36,12 +38,20 @@ export async function runTurn(options: {
   let frame = 0;
   const flush = () => {
     frame = 0;
-    options.onUpdate({ ...message, parts: message.parts.map((p) => ({ ...p })), meta: { ...message.meta } });
+    const meta = { ...message.meta };
+    // Fresh copies, so views that memoize on them (the agent's graph and state) update.
+    if (meta.agentSteps) meta.agentSteps = meta.agentSteps.map((st) => ({ ...st }));
+    if (meta.agentStates) meta.agentStates = [...meta.agentStates];
+    if (meta.checkpoints) meta.checkpoints = [...meta.checkpoints];
+    options.onUpdate({ ...message, parts: message.parts.map((p) => ({ ...p })), meta });
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(flush);
   };
   const lastPart = () => message.parts[message.parts.length - 1];
+  // Remote agents: the steps seen so far, so parts can say which node or agent wrote them.
+  const steps = new Map<string, AgentStepRef>();
+  const stepOf = (id?: string) => (id ? steps.get(id) : undefined);
   // The reasoning part being written, and when it started: its duration is set when the model moves on.
   let thinking: { part: Extract<Part, { type: "reasoning" }>; since: number } | undefined;
   const doneThinking = () => {
@@ -58,6 +68,7 @@ export async function runTurn(options: {
         ...(options.llmId?.startsWith("agent:") ? { agentId: options.llmId.slice(6) } : { llmId: options.llmId }),
         ...(options.forkOf ? { forkOf: options.forkOf } : {}),
         ...(options.webSearch ? { webSearch: true } : {}),
+        ...(options.agentCheckpoint ? { agentCheckpoint: options.agentCheckpoint } : {}),
       },
       options.signal,
     )) {
@@ -70,9 +81,10 @@ export async function runTurn(options: {
         case "reasoning": {
           if (message.meta!.firstTokenMs === undefined) message.meta!.firstTokenMs = Math.round(performance.now() - started);
           const last = lastPart();
-          if (last && last.type === chunk.type) last.text += chunk.text;
+          const step = stepOf(chunk.stepId);
+          if (last && last.type === chunk.type && last.step?.id === step?.id) last.text += chunk.text;
           else {
-            message.parts.push({ type: chunk.type, text: chunk.text });
+            message.parts.push({ type: chunk.type, text: chunk.text, ...(step ? { step } : {}) });
             if (chunk.type === "reasoning") thinking = { part: lastPart() as Extract<Part, { type: "reasoning" }>, since: performance.now() };
           }
           break;
@@ -89,7 +101,32 @@ export async function runTurn(options: {
             status: "running",
             ...(chunk.duplicateOf ? { duplicateOf: chunk.duplicateOf } : {}),
             ...(chunk.lineage ? { lineage: chunk.lineage } : {}),
+            ...(stepOf(chunk.stepId) ? { step: stepOf(chunk.stepId) } : {}),
           });
+          break;
+        case "agent-step": {
+          const all = (message.meta!.agentSteps ??= []);
+          if (chunk.phase === "start") {
+            const ref: AgentStepRef = { id: chunk.id, name: chunk.name, kind: chunk.kind, ...(chunk.path ? { path: chunk.path } : {}) };
+            steps.set(chunk.id, ref);
+            all.push({ ...ref, ...(chunk.parentId ? { parentId: chunk.parentId } : {}) });
+          } else {
+            const record = all.find((s) => s.id === chunk.id);
+            if (record) Object.assign(record, { durationMs: chunk.durationMs, ...(chunk.error ? { error: chunk.error } : {}) });
+          }
+          break;
+        }
+        case "interrupt":
+          message.parts.push({ type: "interrupt", id: chunk.id, title: chunk.title, value: chunk.value, status: chunk.status, ...(chunk.answer !== undefined ? { answer: chunk.answer } : {}), ...(chunk.kind ? { kind: chunk.kind } : {}), ...(stepOf(chunk.stepId) ? { step: stepOf(chunk.stepId) } : {}) });
+          break;
+        case "agent-state": {
+          const states = (message.meta!.agentStates ??= []);
+          states.push({ ...(chunk.stepId ? { stepId: chunk.stepId } : {}), ...(chunk.full ? { full: true } : {}), values: chunk.values });
+          if (states.length > 40) states.splice(0, states.length - 40);
+          break;
+        }
+        case "checkpoint":
+          (message.meta!.checkpoints ??= []).push({ id: chunk.id, ...(chunk.parentId ? { parentId: chunk.parentId } : {}), ...(chunk.step !== undefined ? { step: chunk.step } : {}), ...(chunk.next ? { next: chunk.next } : {}) });
           break;
         case "tool-result": {
           const part = message.parts.find((p): p is Extract<Part, { type: "tool" }> => p.type === "tool" && p.id === chunk.id);

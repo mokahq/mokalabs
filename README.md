@@ -102,6 +102,20 @@ Ask any model for an HTML dashboard and it opens beside the chat; Mermaid diagra
 
 Pages run sandboxed, and a banner shows any host they load from, with one click to block it. MCP servers can return files as images, embedded resources or resource links. [Files guide →](https://mokalabs.dev/guides/chat/)
 
+## Debug your agent: LangGraph, CrewAI, Hermes
+
+Point Moka at the agent you're building and get a chat UI and a debugger for it. LangGraph's Agent Server and Hermes's API server work as they are, no adapter; CrewAI, Google ADK, Mastra and Pydantic AI over AG-UI or A2A. Paste the URL and Moka works out the rest.
+
+<img src="docs/assets/agents-native.gif" alt="A LangGraph travel agent in Moka: the reply is labelled by node, the graph lights up as the run goes through it, the interrupt asks to book the flight, and the answer resumes the run" width="100%" />
+
+- **Which node said what:** every reply and tool call is labelled by graph node, crew agent or subagent.
+- **Interrupts and approvals** as forms; your answer resumes the run. **Steer** a running Hermes agent.
+- **Graph, State and checkpoints** in the inspector. **Fork** from any LangGraph checkpoint, or edit the state and fork. Breakpoints before or after any node.
+- **Agent tests** in CI: multi-turn, answering interrupts, checking the path (`agent → tools → review → book`) and the final state.
+- **Traces:** send any agent's OpenTelemetry spans to Moka and see its model calls, prompts and tokens.
+
+The agent in this clip is in [`examples/langgraph-native`](examples/langgraph-native). For Hermes (approvals, clarifying questions, background subagents, Steer), see [`examples/hermes`](examples/hermes); for a CrewAI flow and crew, [`examples/crewai`](examples/crewai); for Google ADK and Mastra (over A2A and AG-UI), [`examples/google-adk`](examples/google-adk) and [`examples/mastra`](examples/mastra). [Agents guide →](https://mokalabs.dev/guides/agents/)
+
 ## Generative UI, from your own agent
 
 Point Moka at a LangGraph, CopilotKit or ADK agent over AG-UI or A2A, and get a chat UI, generative UI and the inspector for it. Tools that answer with [A2UI](https://github.com/google/A2UI) render as real forms and cards. Button presses go back to the agent.

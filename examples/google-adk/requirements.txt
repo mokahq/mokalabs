@@ -1,0 +1,4 @@
+google-adk[a2a]>=2.15
+ag-ui-adk>=0.14
+litellm
+uvicorn

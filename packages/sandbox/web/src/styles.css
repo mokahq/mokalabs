@@ -402,3 +402,13 @@ body {
 .animate-in {
   animation: fade-in 0.18s ease-out;
 }
+
+/* Touch screens have no hover: show the controls that otherwise appear on hover. */
+@media (hover: none) {
+  .touch-show {
+    opacity: 1 !important;
+  }
+  .touch-block {
+    display: block !important;
+  }
+}

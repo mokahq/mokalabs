@@ -39,6 +39,12 @@ export const llmProfileSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   maxOutputTokens: z.number().int().positive().optional(),
   /**
+   * How many tokens the model reads and writes per request. Unset: Moka asks
+   * LM Studio, Ollama or OpenRouter, or uses the published size of well-known
+   * hosted models. Used to warn before a prompt won't fit and in the context budget.
+   */
+  contextWindow: z.number().int().positive().optional(),
+  /**
    * How long to wait for the model before giving up with an error: for the
    * first part of each reply, and (capped at 2 minutes) for a pause in the
    * middle of one. Default 300000 (5 minutes).
@@ -174,7 +180,8 @@ export const skillSchema = z.object({
 });
 export type SkillConfig = z.infer<typeof skillSchema>;
 
-export const AGENT_PROTOCOLS = ["a2a", "ag-ui"] as const;
+/** `langgraph`: a LangGraph Agent Server (`langgraph dev`). `hermes`: Hermes Agent's API server. `openai-agent`: any agent behind an OpenAI-style chat completions endpoint. */
+export const AGENT_PROTOCOLS = ["a2a", "ag-ui", "langgraph", "hermes", "openai-agent"] as const;
 export type AgentProtocol = (typeof AGENT_PROTOCOLS)[number];
 
 /** A remote agent Moka can chat with instead of a raw model. */
@@ -182,11 +189,28 @@ export const agentSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   protocol: z.enum(AGENT_PROTOCOLS),
-  /** A2A: agent card URL or JSON-RPC endpoint. AG-UI: the agent's run endpoint. */
+  /**
+   * A2A: agent card URL or JSON-RPC endpoint. AG-UI: the agent's run endpoint.
+   * LangGraph: the server (`http://127.0.0.1:2024`). Hermes: the API server
+   * (`http://127.0.0.1:8642`). OpenAI agent: the base URL (`…/v1`).
+   */
   url: z.string().min(1),
   headers: stringRecord.optional(),
+  /** Sent as `Authorization: Bearer …` (Hermes, OpenAI agents, LangGraph Platform). Literal, or `env:VAR` / `${VAR}`. */
+  apiKey: z.string().optional(),
   /** AG-UI: offer the workspace's MCP tools and render tool to the agent as frontend tools. */
   shareTools: z.boolean().optional(),
+  /** LangGraph: the assistant or graph id to run (default: the first one the server lists). */
+  assistantId: z.string().optional(),
+  /** LangGraph: run config (`configurable`, …), e.g. to pick the model inside the graph. */
+  config: z.record(z.string(), z.unknown()).optional(),
+  /** LangGraph: the state key that holds the conversation (default `messages`). */
+  inputKey: z.string().optional(),
+  /** LangGraph: pause before or after these nodes (LangGraph's own breakpoints). */
+  interruptBefore: z.array(z.string()).optional(),
+  interruptAfter: z.array(z.string()).optional(),
+  /** Hermes / OpenAI agent: the model name to send. */
+  model: z.string().optional(),
 });
 export type AgentConfig = z.infer<typeof agentSchema>;
 
@@ -252,6 +276,20 @@ export const toolTestSchema = z.object({
   expectArgs: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   /** Text the final answer must contain (ignoring case). */
   answerIncludes: z.array(z.string()).optional(),
+  /**
+   * What follows the prompt: more user messages (strings), and answers to the
+   * agent's interrupts and approvals (`{ "resume": value }`, used in order;
+   * for an approval, `false` or "reject" rejects).
+   */
+  turns: z.array(z.union([z.string(), z.object({ resume: z.unknown() })])).optional(),
+  /** Agent steps (graph nodes, crew agents) the run must go through. */
+  expectSteps: z.array(z.string()).optional(),
+  /** Agent steps the run must not go through. */
+  forbidSteps: z.array(z.string()).optional(),
+  /** How many times the agent must stop to ask the user. */
+  expectInterrupts: z.number().int().min(0).optional(),
+  /** The agent's final state, by dotted path (partial match, like expectArgs). */
+  expectState: z.record(z.string(), z.unknown()).optional(),
 });
 export type ToolTest = z.infer<typeof toolTestSchema>;
 
@@ -404,7 +442,7 @@ export function redactConfig(config: MokaConfig): MokaConfig {
       headers: scrubRecord(s.headers),
       ...(typeof s.oauth === "object" && s.oauth.clientSecret ? { oauth: { ...s.oauth, clientSecret: scrub(s.oauth.clientSecret, "<set-me>") } } : {}),
     })),
-    agents: config.agents.map((a) => ({ ...a, headers: scrubRecord(a.headers) })),
+    agents: config.agents.map((a) => ({ ...a, headers: scrubRecord(a.headers), ...(a.apiKey ? { apiKey: scrub(a.apiKey, "<set-me>") } : {}) })),
     ...(config.webSearch ? { webSearch: { ...config.webSearch, apiKey: scrub(config.webSearch.apiKey, "<set-me>") } } : {}),
   };
 }

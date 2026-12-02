@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { uid } from "../runner";
 import { useStore } from "../store";
 import type { Breakpoint, BreakpointPhase, Interaction } from "../types";
-import { Badge, Button, IconButton, JsonView, Select, Switch, Textarea, cn } from "./ui";
+import { Badge, Button, IconButton, JsonView, Select, Spinner, Switch, Textarea, cn } from "./ui";
+import { api } from "../api";
 
 type Paused = Extract<Interaction, { kind: "breakpoint" }>;
 
@@ -80,6 +81,7 @@ export function BreakpointsPanel({ onClose }: { onClose: () => void }) {
   };
   return (
     <div className="space-y-2 border-b border-line bg-panel-2/40 px-3 py-2.5 text-[12.5px]">
+      <GraphBreakpoints />
       <div className="flex items-center gap-2">
         <CircleDot className="h-3.5 w-3.5 text-err" />
         <span className="font-semibold">Breakpoints</span>
@@ -268,6 +270,54 @@ function PausedAt({ paused }: { paused: Paused }) {
           {changed ? "Continue with edits" : "Continue"} <kbd className="ml-1 font-mono text-[10px] opacity-70">F8</kbd>
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * LangGraph agents pause at their own breakpoints: before or after a node
+ * (`interrupt_before` / `interrupt_after`). Moka asks you to continue.
+ */
+function GraphBreakpoints() {
+  const config = useStore((s) => s.config);
+  const saveConfig = useStore((s) => s.saveConfig);
+  const agent = useStore((s) => s.config.agents.find((a) => a.id === s.workspace()?.agentId));
+  const [nodes, setNodes] = useState<string[]>();
+  useEffect(() => {
+    if (agent?.protocol !== "langgraph") return;
+    api<{ graph?: { nodes: Array<{ id: string | number }> } }>(`/api/agents/${encodeURIComponent(agent.id)}/graph`)
+      .then((r) => setNodes((r.graph?.nodes ?? []).map((n) => String(n.id)).filter((id) => !id.startsWith("__"))))
+      .catch(() => setNodes([]));
+  }, [agent?.id, agent?.protocol]);
+  if (agent?.protocol !== "langgraph") return null;
+  const toggle = (key: "interruptBefore" | "interruptAfter", node: string) => {
+    const current = new Set(agent[key] ?? []);
+    if (current.has(node)) current.delete(node);
+    else current.add(node);
+    const agents = config.agents.map((a) => (a.id === agent.id ? { ...a, [key]: current.size ? [...current] : undefined } : a));
+    void saveConfig({ ...config, agents }, `${current.has(node) ? "Pause" : "No pause"} ${key === "interruptBefore" ? "before" : "after"} ${node}`);
+  };
+  return (
+    <div className="mb-2 space-y-1 border-b border-line pb-2">
+      <div className="flex items-center gap-2">
+        <CircleDot className="h-3.5 w-3.5 text-err" />
+        <span className="font-semibold">Graph nodes</span>
+        <span className="text-subtle">· {agent.name} pauses before or after them</span>
+      </div>
+      {!nodes && <Spinner className="text-accent" />}
+      {nodes?.map((node) => (
+        <div key={node} className="flex items-center gap-2 pl-5">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{node}</span>
+          {(["interruptBefore", "interruptAfter"] as const).map((key) => {
+            const on = agent[key]?.includes(node) ?? false;
+            return (
+              <button key={key} onClick={() => toggle(key, node)} className={cn("rounded-md border px-1.5 py-0.5 text-[11px]", on ? "border-err/40 bg-err/10 text-err" : "border-line text-muted hover:text-fg")}>
+                {key === "interruptBefore" ? "before" : "after"}
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }

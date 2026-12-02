@@ -1,10 +1,10 @@
 import { CheckCircle2, ChevronRight, Cpu, KeyRound, Plus, RefreshCw, Star, Trash2, XCircle, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { Badge, Button, Empty, Field, Input, KeyValueEditor, Select, Switch, Textarea, cn } from "../components/ui";
+import { Badge, Button, Empty, Field, Input, KeyValueEditor, Select, Switch, Textarea, cn, formatNumber } from "../components/ui";
 import { uid } from "../runner";
 import { useStore } from "../store";
-import type { LlmProfile, ProviderKind, ProviderPreset } from "../types";
+import { CONTEXT_WINDOW_SOURCE, type ContextWindow, type LlmProfile, type ProviderKind, type ProviderPreset } from "../types";
 import { FormFooter, ListItem, MasterDetail, Section } from "./Settings";
 
 const PROVIDER_LABEL: Record<ProviderKind, string> = {
@@ -192,7 +192,7 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
   const [modelsError, setModelsError] = useState<string>();
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; latencyMs: number; text?: string; error?: string }>();
-  const [advanced, setAdvanced] = useState(Boolean(initial.headers || initial.temperature !== undefined || initial.maxOutputTokens || initial.providerOptions));
+  const [advanced, setAdvanced] = useState(Boolean(initial.headers || initial.temperature !== undefined || initial.maxOutputTokens || initial.timeoutMs || initial.providerOptions));
   const [optionsText, setOptionsText] = useState(initial.providerOptions ? JSON.stringify(initial.providerOptions, null, 2) : "");
   const [optionsError, setOptionsError] = useState<string>();
 
@@ -289,7 +289,7 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
             )
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
             <Field label="Display name">
               <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
             </Field>
@@ -396,6 +396,9 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
                 <option value="off">Off: ask the model not to think</option>
               </Select>
             </Field>
+            {!(draft.kind === "transcription" || (!draft.kind && SPEECH.test(draft.model ?? ""))) && (
+              <ContextWindowField profile={clean(draft)} value={draft.contextWindow} onChange={(contextWindow) => patch({ contextWindow })} />
+            )}
           </div>
         </Section>
 
@@ -405,7 +408,7 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
           right={<Switch checked={advanced} onChange={setAdvanced} label="Show advanced" />}
         >
           {advanced ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
               <Field label={`Temperature${draft.temperature !== undefined ? ` · ${draft.temperature}` : ""}`} hint="Leave unset for the provider default.">
                 <div className="flex items-center gap-2">
                   <input
@@ -431,6 +434,15 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
                   value={draft.maxOutputTokens ?? ""}
                   onChange={(e) => patch({ maxOutputTokens: e.target.value ? Number(e.target.value) : undefined })}
                   placeholder="provider default"
+                />
+              </Field>
+              <Field label="Timeout (seconds)" hint="How long to wait for the model to start answering, or to go on after a pause.">
+                <Input
+                  type="number"
+                  min={1}
+                  value={draft.timeoutMs ? draft.timeoutMs / 1000 : ""}
+                  onChange={(e) => patch({ timeoutMs: e.target.value ? Math.round(Number(e.target.value) * 1000) : undefined })}
+                  placeholder="300"
                 />
               </Field>
               {draft.provider === "openai" && (
@@ -493,4 +505,46 @@ function ModelForm({ initial }: { initial: LlmProfile }) {
 
 export function newModelId(): string {
   return uid("llm");
+}
+
+/**
+ * The model's context window: what its server says (LM Studio, Ollama,
+ * OpenRouter) or the provider publishes, unless set here.
+ */
+function ContextWindowField({ profile, value, onChange }: { profile: LlmProfile; value?: number; onChange: (v: number | undefined) => void }) {
+  const [detected, setDetected] = useState<ContextWindow | null>();
+  const [detecting, setDetecting] = useState(false);
+  const key = `${profile.provider}|${profile.baseURL ?? ""}|${profile.model}|${profile.apiKey ?? ""}`;
+  const detect = async () => {
+    if (!profile.model) return setDetected(null);
+    setDetecting(true);
+    try {
+      setDetected((await api<{ contextWindow: ContextWindow | null }>("/api/llm/context-window", { body: { profile } })).contextWindow);
+    } catch {
+      setDetected(null);
+    } finally {
+      setDetecting(false);
+    }
+  };
+  useEffect(() => {
+    const t = setTimeout(() => void detect(), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const ollama = profile.provider === "ollama" ? " Ollama's OpenAI-compatible API can't change it: set num_ctx on the model, or OLLAMA_CONTEXT_LENGTH." : "";
+  const hint = detected
+    ? `${formatNumber(detected.tokens)} tokens ${CONTEXT_WINDOW_SOURCE[detected.source]}${value ? "; this setting wins" : ". Leave empty to use that"}.${ollama}`
+    : detected === null
+      ? `Not detected${profile.provider === "ollama" ? " (load the model in Ollama first)" : ""}. Set it so Moka can warn before a prompt won't fit.${ollama}`
+      : "Checking…";
+  return (
+    <Field label="Context window (tokens)" className="sm:col-span-2" hint={hint}>
+      <div className="flex max-w-xs items-center gap-2">
+        <Input type="number" min={1} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} placeholder={detected ? `${detected.tokens} (detected)` : "unknown"} />
+        <Button size="xs" variant="ghost" onClick={() => void detect()} disabled={detecting} title="Ask the model's server again">
+          <RefreshCw className={cn("h-3.5 w-3.5", detecting && "animate-spin")} />
+        </Button>
+      </div>
+    </Field>
+  );
 }

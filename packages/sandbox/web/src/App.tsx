@@ -5,6 +5,7 @@ import { BudgetDialog } from "./components/Budget";
 import { ChatView } from "./components/Chat";
 import { CompareView } from "./components/Compare";
 import { Inspector } from "./components/Inspector";
+import { AgentGraph } from "./components/AgentGraph";
 import { InteractionCenter } from "./components/Interactions";
 import { CommandPalette, ExportDialog, Sidebar, Toasts, TopBar } from "./components/Shell";
 import { TestsView } from "./components/Tests";
@@ -12,7 +13,7 @@ import { ToolRunner } from "./components/ToolRunner";
 import { PreviewPane } from "./components/Preview";
 import { ProxyView } from "./components/ProxyView";
 import { StudioView } from "./components/Studio";
-import { Button, Input, Spinner, cn } from "./components/ui";
+import { Button, Input, Spinner, cn, isPhone as isPhoneNow, useIsPhone, useMediaQuery } from "./components/ui";
 import { dockInspector, isInspectorPopout, onInspectorDock, onInspectorSelect } from "./popout";
 import { Settings } from "./settings/Settings";
 import { useStore } from "./store";
@@ -26,13 +27,24 @@ export function App() {
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const inspectorOpen = useStore((s) => s.inspectorOpen);
   const presenter = useStore((s) => s.presenter);
+  const graphPinned = useStore((s) => s.graphPinned);
+  const hasAgent = useStore((s) => Boolean(s.workspace()?.agentId && s.config.agents.some((a) => a.id === s.workspace()?.agentId)));
   // The preview pane gives way before the chat gets too narrow to read.
   const previewing = useStore((s) => !!s.previewId) && view === "chat" && !presenter;
   const set = useStore((s) => s.set);
+  const phone = useIsPhone();
+  // Tablets and small laptops: beside the chat, the inspector would leave it too narrow to read.
+  const narrow = useMediaQuery("(max-width: 1279px)");
+  const sessionId = useStore((s) => s.session.id);
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  // On a phone the sidebar covers the chat: opening a chat closes it.
+  useEffect(() => {
+    if (isPhoneNow()) useStore.getState().set({ sidebarOpen: false });
+  }, [sessionId]);
 
   // The inspector window docked (its Dock button, or it was closed): show the side panel again.
   useEffect(() => {
@@ -103,8 +115,19 @@ export function App() {
   return (
     <div className={cn("flex h-full flex-col overflow-hidden", presenter && "presenter")}>
       <TopBar />
-      <div className="flex min-h-0 flex-1">
-        {sidebarOpen && !presenter && view === "chat" && <Sidebar />}
+      <div className="relative flex min-h-0 flex-1">
+        {sidebarOpen && !presenter && view === "chat" &&
+          (phone ? (
+            // A drawer over the chat; tap outside to close it.
+            <>
+              <button aria-label="Close sidebar" className="absolute inset-0 z-30 bg-black/30" onClick={() => set({ sidebarOpen: false })} />
+              <div className="absolute inset-y-0 left-0 z-40 flex w-[min(20rem,85vw)] bg-panel shadow-soft [&>aside]:w-full">
+                <Sidebar />
+              </div>
+            </>
+          ) : (
+            <Sidebar />
+          ))}
         <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg", previewing && "md:min-w-[440px]")}>
           {view === "chat" && <ChatView />}
           {view === "compare" && <CompareView />}
@@ -114,9 +137,24 @@ export function App() {
           {view === "proxy" && <ProxyView />}
         </main>
         {previewing && <PreviewPane />}
+        {/* An agent's graph, pinned next to the chat. */}
+        {graphPinned && hasAgent && view === "chat" && !presenter && (
+          <aside className="hidden w-[340px] shrink-0 border-l border-line bg-panel/40 lg:block">
+            <AgentGraph pinned />
+          </aside>
+        )}
         {/* The Proxy tab shows its own, wider detail pane. */}
         {inspectorOpen && !presenter && view !== "proxy" && (
-          <aside className="hidden w-[380px] shrink-0 border-l border-line bg-panel/60 md:block">
+          // Beside the page; on a phone, over it (the top bar's inspector button closes it).
+          <aside
+            className={
+              phone
+                ? "absolute inset-0 z-40 flex flex-col bg-panel"
+                : narrow
+                  ? "absolute inset-y-0 right-0 z-30 flex w-[380px] max-w-full flex-col border-l border-line bg-panel shadow-soft"
+                  : "w-[380px] shrink-0 border-l border-line bg-panel/60"
+            }
+          >
             <Inspector />
           </aside>
         )}

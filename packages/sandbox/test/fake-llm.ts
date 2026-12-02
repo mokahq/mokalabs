@@ -14,6 +14,11 @@ export async function startFakeLlm(toolName: string, toolArgs: Record<string, un
       res.end(JSON.stringify({ data: [{ id: "fake-1" }, { id: "fake-2" }] }));
       return;
     }
+    // Anything else read-only (LM Studio's model info, asked for the context window) isn't a chat request.
+    if (req.method === "GET") {
+      res.statusCode = 404;
+      return void res.end();
+    }
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw || "{}");

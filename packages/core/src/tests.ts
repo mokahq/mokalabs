@@ -28,6 +28,10 @@ export interface TestResult {
   calls: TestCall[];
   text: string;
   durationMs: number;
+  /** Agents: the steps the run went through, in order (repeats collapsed: "search ×3"). */
+  path?: string[];
+  /** Agents: how many times the agent stopped to ask. */
+  interrupts?: number;
   usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
   error?: string;
   runId: string;
@@ -53,7 +57,7 @@ export interface RunTestsOptions {
 /** The engine features the runner needs (MokaEngine has them). */
 export interface TestHost {
   workspace(id?: string): { id: string; tests?: ToolTest[] };
-  chat(request: { messages: any[]; workspaceId?: string; llmId?: string; signal?: AbortSignal; runId?: string; toolMode?: ToolMode; toolOverrides?: ToolOverrides }): AsyncGenerator<ChatChunk>;
+  chat(request: { messages: any[]; workspaceId?: string; llmId?: string; agentId?: string; signal?: AbortSignal; runId?: string; toolMode?: ToolMode; toolOverrides?: ToolOverrides; answers?: unknown[] }): AsyncGenerator<ChatChunk>;
 }
 
 const lower = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : v);
@@ -66,9 +70,55 @@ export function matches(actual: unknown, expected: unknown): boolean {
   return Object.entries(expected).every(([k, v]) => matches((actual as Record<string, unknown>)[k], v));
 }
 
-export function grade(test: ToolTest, calls: TestCall[], text: string, error?: string): { passed: boolean; reasons: string[] } {
+/** A value at a dotted path (`booking.status`, `items.0.name`). */
+function at(value: unknown, path: string): unknown {
+  return path.split(".").reduce<unknown>((v, key) => (v && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined), value);
+}
+
+/** What an agent run did, for agent tests. */
+export interface AgentRunFacts {
+  /** Top-level steps, in order: the path shown in results. */
+  steps: string[];
+  /** Every step, nested ones included (a crew's agents), in the order they started. */
+  all?: string[];
+  interrupts: number;
+  state?: unknown;
+}
+
+/** Step names in order, consecutive repeats collapsed ("search ×3"). */
+export function collapsePath(steps: string[]): string[] {
+  const out: Array<{ name: string; n: number }> = [];
+  for (const name of steps) {
+    const last = out.at(-1);
+    if (last?.name === name) last.n++;
+    else out.push({ name, n: 1 });
+  }
+  return out.map((s) => (s.n > 1 ? `${s.name} ×${s.n}` : s.name));
+}
+
+export function grade(test: ToolTest, calls: TestCall[], text: string, error?: string, agent?: AgentRunFacts): { passed: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (error) reasons.push(`Error: ${error}`);
+  if (agent) {
+    const order = (agent.all ?? agent.steps).map((s) => s.toLowerCase());
+    const visited = new Set(order);
+    // In order: each expected step after the one before it (others may come between).
+    let from = 0;
+    for (const step of test.expectSteps ?? []) {
+      const i = order.indexOf(step.toLowerCase(), from);
+      if (i >= 0) from = i + 1;
+      else if (visited.has(step.toLowerCase())) reasons.push(`Went through ${step}, but not after ${test.expectSteps![test.expectSteps!.indexOf(step) - 1]}`);
+      else reasons.push(`Didn't go through ${step}`);
+    }
+    for (const step of test.forbidSteps ?? []) if (visited.has(step.toLowerCase())) reasons.push(`Went through ${step}, which it shouldn't`);
+    if (test.expectInterrupts !== undefined && agent.interrupts !== test.expectInterrupts) reasons.push(`Stopped to ask ${agent.interrupts} time${agent.interrupts === 1 ? "" : "s"}, expected ${test.expectInterrupts}`);
+    for (const [path, expected] of Object.entries(test.expectState ?? {})) {
+      const actual = at(agent.state, path);
+      if (!matches(actual, expected)) reasons.push(`State ${path} is ${actual === undefined ? "missing" : JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+    }
+  } else if (test.expectSteps?.length || test.forbidSteps?.length || test.expectState) {
+    reasons.push("This test checks agent steps or state: run it on an agent");
+  }
   const called = new Set(calls.map((c) => c.tool));
   for (const tool of test.expectTools ?? []) if (!called.has(tool)) reasons.push(`Didn't call ${tool}`);
   for (const tool of test.forbidTools ?? []) if (called.has(tool)) reasons.push(`Called ${tool}, which it shouldn't`);
@@ -94,18 +144,60 @@ async function runOne(host: TestHost, test: ToolTest, llmId: string, run: number
   let text = "";
   let error: string | undefined;
   let usage: TestResult["usage"];
+  // `agent:<id>` runs the test on a remote agent instead of a model.
+  const agentId = llmId.startsWith("agent:") ? llmId.slice(6) : undefined;
+  const facts: AgentRunFacts = { steps: [], all: [], interrupts: 0 };
+  // Each user turn, with the interrupt answers that follow it.
+  const turns: Array<{ prompt: string; answers: unknown[] }> = [{ prompt: test.prompt, answers: [] }];
+  for (const turn of test.turns ?? []) {
+    if (typeof turn === "string") turns.push({ prompt: turn, answers: [] });
+    else turns.at(-1)!.answers.push(turn.resume);
+  }
+  const history: any[] = [];
+  let fullState: unknown;
+  let lastState: unknown;
   try {
-    for await (const chunk of host.chat({ messages: [{ role: "user", content: test.prompt }], workspaceId: options.workspaceId, llmId, signal: options.signal, runId, toolMode: options.toolMode ?? "read-only", ...(options.toolOverrides ? { toolOverrides: options.toolOverrides } : {}) })) {
-      if (chunk.type === "tool-call") calls.push({ tool: chunk.tool, server: chunk.source, input: chunk.input });
-      else if (chunk.type === "text") text += chunk.text;
-      else if (chunk.type === "finish") usage = chunk.usage as TestResult["usage"];
-      else if (chunk.type === "error") error = chunk.message;
+    for (const [index, turn] of turns.entries()) {
+      history.push({ role: "user", content: turn.prompt });
+      for await (const chunk of host.chat({ messages: [...history], workspaceId: options.workspaceId, ...(agentId ? { agentId } : { llmId }), signal: options.signal, runId: index ? `${runId}_${index}` : runId, toolMode: options.toolMode ?? "read-only", answers: turn.answers, ...(options.toolOverrides ? { toolOverrides: options.toolOverrides } : {}) })) {
+        if (chunk.type === "tool-call") calls.push({ tool: chunk.tool, server: chunk.source, input: chunk.input });
+        else if (chunk.type === "text") text += chunk.text;
+        else if (chunk.type === "agent-step" && chunk.phase === "start") {
+          facts.all!.push(chunk.name);
+          if (!chunk.parentId) facts.steps.push(chunk.name);
+        }
+        else if (chunk.type === "interrupt" && chunk.kind !== "steer") facts.interrupts++;
+        else if (chunk.type === "agent-state") {
+          // The last full state wins (LangGraph sends one at the end); else the last one seen (AG-UI snapshots).
+          if (!chunk.stepId) fullState = chunk.values;
+          lastState = chunk.values;
+        }
+        else if (chunk.type === "finish") {
+          usage = chunk.usage as TestResult["usage"];
+          history.push(...chunk.messages);
+        } else if (chunk.type === "error") error = chunk.message;
+      }
+      if (error) break;
     }
   } catch (e: any) {
     error = e?.message ?? String(e);
   }
-  const { passed, reasons } = grade(test, calls, text, error);
-  return { testId: test.id, llmId, run, passed, reasons, calls, text, durationMs: Date.now() - started, ...(usage ? { usage } : {}), ...(error ? { error } : {}), runId };
+  facts.state = fullState ?? lastState;
+  const { passed, reasons } = grade(test, calls, text, error, agentId ? facts : undefined);
+  return {
+    testId: test.id,
+    llmId,
+    run,
+    passed,
+    reasons,
+    calls,
+    text,
+    durationMs: Date.now() - started,
+    ...(agentId ? { path: collapsePath(facts.steps), interrupts: facts.interrupts } : {}),
+    ...(usage ? { usage } : {}),
+    ...(error ? { error } : {}),
+    runId,
+  };
 }
 
 /** Run a workspace's tool tests on several models; results arrive as each run finishes. */

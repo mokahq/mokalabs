@@ -20,6 +20,8 @@ The inspector (right panel, <kbd>⌘</kbd> <kbd>I</kbd>) streams everything Moka
 | **Tools** | Tool calls, results, errors, skill loads, and generative UI traffic |
 | **RPC** | Raw MCP JSON-RPC messages, both directions, including the `initialize` handshake, plus failed HTTP requests (`mcp.http`) and requests that never got an answer (`mcp.unanswered`) |
 | **Logs** | Connection status changes, server stderr, warnings and errors |
+| **Graph** | With an [agent](/guides/agents/#inspector): its graph, the nodes the last turn visited, and the tree of steps |
+| **State** | With an agent: each step's update, the state now, and (LangGraph) checkpoints to fork from |
 
 Use the search box to filter by title or payload content (e.g. a tool argument value).
 
@@ -121,7 +123,7 @@ Open a tool call (or its raw `tools/call`) to see its arguments at each hop:
 
 ## Agent graphs
 
-For AG-UI agents, events are nested under the step (graph node) that emitted them: tool calls, state deltas and messages sit under `STEP_STARTED · <node>`, and `STEP_FINISHED` shows how long the node took. See [Remote agents](/guides/agents/#inspector).
+For agents, events are nested under the step (graph node, crew agent, subagent) that emitted them: tool calls, state updates and messages sit under the step, and its end shows how long it took. [Traces](/guides/traces/) nest the same way, by parent span. See [Agents](/guides/agents/#inspector).
 
 ## Counters
 

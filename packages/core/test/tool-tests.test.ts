@@ -60,3 +60,15 @@ describe("tool tests", () => {
     expect(results.filter((r) => r.llmId === "good" && r.testId === "time").map((r) => r.run)).toEqual([1, 2]);
   });
 });
+
+describe("agent step checks", () => {
+  const facts = { steps: ["plan_trip", "review", "book"], all: ["plan_trip", "crew", "Flight researcher", "Trip writer", "review", "book"], interrupts: 1 };
+  const test = (expectSteps: string[], forbidSteps: string[] = []) => grade({ id: "t", prompt: "p", expectSteps, forbidSteps } as any, [], "", undefined, facts);
+
+  it("counts nested steps (a crew's agents), in the order they ran", () => {
+    expect(test(["plan_trip", "Flight researcher", "Trip writer", "book"])).toEqual({ passed: true, reasons: [] });
+    expect(test(["book", "Flight researcher"]).reasons).toEqual(["Went through Flight researcher, but not after book"]);
+    expect(test(["escalate"]).reasons).toEqual(["Didn't go through escalate"]);
+    expect(test([], ["Trip writer"]).reasons).toEqual(["Went through Trip writer, which it shouldn't"]);
+  });
+});

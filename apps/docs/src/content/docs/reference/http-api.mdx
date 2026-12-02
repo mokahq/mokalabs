@@ -29,7 +29,9 @@ curl -N -H "x-moka-token: $TOKEN" -H 'content-type: application/json' \
 | `messages` | AI SDK `ModelMessage[]` — the full history |
 | `workspaceId` | Optional; defaults to the active workspace |
 | `llmId` | Optional; override the workspace's model |
-| `agentId` | Optional; talk to this remote agent instead |
+| `agentId` | Optional; talk to this [agent](/guides/agents/) instead |
+| `agentCheckpoint` | Optional; LangGraph: run on from this checkpoint id (a fork) |
+| `answers` | Optional; answers to the agent's interrupts and approvals, used in order instead of asking (what agent tests send) |
 | `forkOf` | Optional; [time-travel](/guides/time-travel/): `{step, edit, tool?, label?, runId?}` labels this run as a fork in the inspector. If `messages` ends with tool calls that have no results, Moka runs them first |
 
 File parts the model can't take (a PDF for an OpenAI-compatible model, a Word file for any model) are replaced by text before the request: the part's `providerOptions.moka.text` if it has one, otherwise a note that the model can't read the file. The web UI puts the text it read from PDFs and Word files there.
@@ -42,6 +44,10 @@ File parts the model can't take (a PDF for an OpenAI-compatible model, a Word fi
 | `tool-result` | `id`, `output`, `isError`, `durationMs`, `ui?`, `raw?`, `edited?` (`arguments` or `result`, changed at a breakpoint), `input?` (the arguments it ran with) |
 | `step` | `usage`, `finishReason` |
 | `finish` | `usage`, `durationMs`, `messages` — append these to your history for the next turn; with `replacesLast`, the first one replaces the last message you sent (a fork's tool results) |
+| `agent-step` | `phase` (`start`/`end`), `id`, `parentId?`, `name`, `kind`, `path?`, `durationMs?`, `error?`. `text`, `reasoning` and `tool-call` chunks carry the `stepId` they belong to |
+| `interrupt` | `id`, `title`, `value`, `status` (`answered`/`cancelled`/`pending`), `answer?`, `stepId?` |
+| `agent-state` | `values`, `stepId?` (a step's update; without it, the whole state) |
+| `checkpoint` | `id`, `parentId?`, `step?`, `next?` (LangGraph) |
 | `error` | `message` |
 
 `ui` is one of `{kind:"mcp-app", serverId, resourceUri}`, `{kind:"mcp-ui", …}` or `{kind:"a2ui", messages}`.
@@ -77,7 +83,13 @@ File parts the model can't take (a PDF for an OpenAI-compatible model, a Word fi
 | `GET /api/recordings` | `{dir, recordings: [{server, name, file, size, at}]}` |
 | `DELETE /api/recordings?file=` | Delete a recording |
 | `GET /oauth/callback` | OAuth redirect target (no token needed) |
-| `POST /api/agents/test` | `{agent}` → `{ok, latencyMs, card?, events?, text?, error?}` |
+| `POST /api/agents/test` | `{agent}` → `{ok, latencyMs, card?, events?, text?, error?}` (LangGraph: also its graphs) |
+| `POST /api/agents/detect` | `{url, headers?}` → `{protocol, name, url, evidence, assistants?}`: what kind of agent is at a URL (422 with `error` when Moka can't tell) |
+| `GET /api/agents/:id/graph?assistantId=` | LangGraph: the graph's nodes and edges (`xray`) |
+| `GET /api/agents/:id/history?threadId=` | LangGraph: the thread's checkpoints, newest first |
+| `POST /api/agents/:id/state` | `{threadId, values, checkpointId?, asNode?}` → `{checkpointId}`: edit a LangGraph thread's state |
+| `POST /api/agents/steer` | `{runId, text}`: send a message into a running Hermes run |
+| `POST /api/otlp/v1/traces` | OTLP/HTTP traces, protobuf or JSON, gzip allowed ([Traces](/guides/traces/)). Token in `x-moka-token` |
 | `POST /api/mcp/:id/prompt` | `{name, args}` → `prompts/get` result |
 | `POST /api/skills/preview` | `{skill}` → loaded skill (body, files, errors) |
 | `POST /api/skills/discover` | `{path}` → skill folders under a path |

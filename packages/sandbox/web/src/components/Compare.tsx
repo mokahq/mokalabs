@@ -74,7 +74,7 @@ export function CompareView() {
       <div className="flex items-center gap-2 border-b border-line px-4 py-2">
         <GitCompareArrows className="h-4 w-4 text-accent" />
         <span className="text-[13px] font-medium">Compare</span>
-        <span className="text-[12px] text-muted">· same prompt, same tools ({workspace.name}), different models</span>
+        <span className="hidden text-[12px] text-muted sm:inline">· same prompt, same tools ({workspace.name}), different models</span>
         <span className="flex-1" />
         <Button size="xs" variant="ghost" onClick={reset} disabled={busy}>
           Clear
@@ -94,7 +94,8 @@ export function CompareView() {
           Add lane
         </Button>
       </div>
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }}>
+      {/* Each lane stays readable (at least 17rem); more than fit scroll sideways, as on a phone. */}
+      <div className="grid min-h-0 flex-1 overflow-x-auto" style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(min(17rem, 85vw), 1fr))` }}>
         {lanes.map((lane) => (
           <LaneView
             key={lane.id}

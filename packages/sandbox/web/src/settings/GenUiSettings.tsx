@@ -649,7 +649,7 @@ function CatalogForm({ initial, onDone }: { initial?: CatalogConfig; onDone: (id
           { value: "url", label: "URL", icon: <Globe className="h-3.5 w-3.5" /> },
         ]}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
         {!initial && (
           <Field label="Id" hint="Referenced from workspaces. Defaults to the name.">
             <Input mono value={id} onChange={(e) => setId(e.target.value)} placeholder="banking" />

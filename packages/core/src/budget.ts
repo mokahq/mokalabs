@@ -1,6 +1,7 @@
 import { FORMAT_HINTS, normaliseSchema, toolKey } from "./agent.js";
 import { buildRenderUiDescription, buildRenderUiSchema, resolveGenerativeUi, workspaceRegistry, type LoadedCatalog } from "./catalog.js";
 import type { McpServerConfig, Workspace } from "./config.js";
+import type { ContextWindow } from "./context-window.js";
 import type { McpServerState } from "./mcp.js";
 import { applyToolOverride } from "./overrides.js";
 import { skillsSystemPrompt, type LoadedSkill } from "./skills.js";
@@ -31,6 +32,8 @@ export interface ContextBudget {
   items: BudgetItem[];
   /** Servers that aren't connected, so their tools aren't counted. */
   notConnected: Array<{ id: string; name: string; status: string }>;
+  /** The workspace model's context window, when known, and the room kept for its reply. */
+  model?: { name: string; model: string; contextWindow?: ContextWindow; maxOutputTokens?: number };
 }
 
 /**

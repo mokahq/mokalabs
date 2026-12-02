@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "agents": [
+    { "id": "mastra-a2a", "name": "Travel agent (A2A)", "protocol": "a2a", "url": "http://127.0.0.1:4111/api/.well-known/travelAgent/agent-card.json" },
+    { "id": "mastra-agui", "name": "Travel agent (AG-UI)", "protocol": "ag-ui", "url": "http://127.0.0.1:4111/agui/travelAgent" }
+  ],
+  "workspaces": [
+    {
+      "id": "agui",
+      "name": "Mastra over AG-UI",
+      "agentId": "mastra-agui",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Book me a flight SFO to JFK", "Find me a hotel in New York"],
+      "tests": [
+        { "id": "book", "name": "Books after you approve", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": true }], "expectTools": ["search_flights", "book_flight"], "expectInterrupts": 1, "answerIncludes": ["MKA7Q2"] },
+        { "id": "deny", "name": "Doesn't book when you say no", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": false }], "answerIncludes": ["didn't book"] },
+        { "id": "hotel", "name": "Asks the hotel agent", "prompt": "Find me a hotel in New York", "expectSteps": ["hotelAgent"], "expectTools": ["agent-hotelAgent", "find_hotels"], "answerIncludes": ["The Jane"] }
+      ]
+    },
+    {
+      "id": "a2a",
+      "name": "Mastra over A2A",
+      "agentId": "mastra-a2a",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Book me a flight SFO to JFK", "Find me a hotel in New York"],
+      "tests": [
+        { "id": "book", "name": "Books after you approve", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": true }], "expectTools": ["book_flight"], "expectInterrupts": 1, "answerIncludes": ["MKA7Q2"] },
+        { "id": "deny", "name": "Doesn't book when you say no", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": false }], "answerIncludes": ["didn't book"] }
+      ]
+    }
+  ]
+}

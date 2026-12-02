@@ -412,7 +412,7 @@ function ServerForm({ initial, isNew, onCreated }: { initial: McpServerConfig; i
   };
 
   const fields = (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
       <Field label="Name" className="sm:col-span-2">
         <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="My server" />
       </Field>

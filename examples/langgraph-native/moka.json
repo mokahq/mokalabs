@@ -1,0 +1,36 @@
+{
+  "$schema": "https://unpkg.com/@mokalabs/sandbox/dist/moka.schema.json",
+  "version": 1,
+  "activeWorkspaceId": "travel",
+  "agents": [{ "id": "travel", "name": "Travel graph", "protocol": "langgraph", "url": "http://127.0.0.1:2024", "assistantId": "travel" }],
+  "workspaces": [
+    {
+      "id": "travel",
+      "name": "Travel",
+      "agentId": "travel",
+      "starterPrompts": ["Find me a flight from SFO to JFK on Dec 4 and book the best one"],
+      "tests": [
+        {
+          "id": "books-after-approval",
+          "name": "Books after approval",
+          "prompt": "Find me a flight from SFO to JFK on Dec 4 and book the best one",
+          "turns": [{ "resume": "yes" }],
+          "expectSteps": ["agent", "tools", "review", "book"],
+          "expectTools": ["search_flights"],
+          "expectArgs": { "search_flights": { "origin": "SFO", "destination": "JFK" } },
+          "expectInterrupts": 1,
+          "expectState": { "booking.status": "confirmed" },
+          "answerIncludes": ["MKA7Q2"]
+        },
+        {
+          "id": "no-means-no",
+          "name": "Doesn't book when you say no",
+          "prompt": "Find me a flight from SFO to JFK on Dec 4 and book the best one",
+          "turns": [{ "resume": "no" }],
+          "forbidSteps": ["book"],
+          "expectState": { "booking.status": "cancelled" }
+        }
+      ]
+    }
+  ]
+}

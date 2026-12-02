@@ -108,7 +108,7 @@ function WorkspaceForm({ initial, onDuplicate }: { initial: Workspace; onDuplica
             )
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
             <Field label="Name">
               <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </Field>
@@ -264,7 +264,7 @@ function GenerativeUiSection({ value, onChange }: { value: Workspace["generative
       {!enabled ? (
         <p className="text-[13px] text-muted">Off. The model won't get a UI tool (MCP Apps and A2UI from MCP servers still render).</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
           <Field label="Tool name" hint="What the model calls. Rename it to match your production agent.">
             <Input mono value={g.toolName ?? ""} onChange={(e) => patch({ toolName: e.target.value || undefined })} placeholder="render_ui" />
           </Field>

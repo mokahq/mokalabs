@@ -2,7 +2,7 @@ import { AlertTriangle, Gauge } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
-import type { BudgetItem, ContextBudget } from "../types";
+import { CONTEXT_WINDOW_SOURCE, type BudgetItem, type ContextBudget } from "../types";
 import { Badge, Modal, Switch, cn, formatNumber } from "./ui";
 
 /** Context sizes people commonly run local models with, to put the total in perspective. */
@@ -33,6 +33,13 @@ export function useBudget(): ContextBudget | undefined {
   return budget;
 }
 
+/** 8192 → "8K", 131072 → "128K", 200000 → "200k", 1048576 → "1M". */
+export function formatWindow(n: number): string {
+  if (n >= 1 << 20 && n % (1 << 20) === 0) return `${n / (1 << 20)}M`;
+  if (n % 1024 === 0) return `${n / 1024}K`;
+  return n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : formatTokens(n);
+}
+
 export function formatTokens(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
 }
@@ -41,7 +48,7 @@ export function formatTokens(n: number): string {
 export function BudgetBadge({ toolCount, servers }: { toolCount: number; servers: number }) {
   const budget = useBudget();
   const set = useStore((s) => s.set);
-  const heavy = budget && (budget.total > LOCAL_CONTEXT / 2 || toolCount > MANY_TOOLS);
+  const heavy = budget && (budget.total > (budget.model?.contextWindow?.tokens ?? LOCAL_CONTEXT) / 2 || toolCount > MANY_TOOLS);
   return (
     <button onClick={() => set({ budgetOpen: true })} title="What the model reads before every message">
       <Badge tone={heavy ? "warn" : "info"}>
@@ -94,7 +101,10 @@ export function BudgetDialog() {
 
   const tools = budget?.items.filter((i) => i.kind === "tool" && !i.hidden).length ?? 0;
   const max = Math.max(1, ...(budget?.items.map((i) => i.tokens) ?? [1]));
-  const share = budget ? Math.round((budget.total / LOCAL_CONTEXT) * 100) : 0;
+  const contextWindow = budget?.model?.contextWindow;
+  const windowTokens = contextWindow?.tokens ?? LOCAL_CONTEXT;
+  const share = budget ? Math.round((budget.total / windowTokens) * 100) : 0;
+  const heavy = budget ? budget.total > windowTokens / 2 : false;
 
   return (
     <Modal open={open} onClose={() => set({ budgetOpen: false })} className="max-w-2xl" title="Context budget" description={`What the model reads in ${workspace.name} before every message`}>
@@ -107,6 +117,24 @@ export function BudgetDialog() {
               <span className="text-3xl font-semibold tracking-tight">≈{formatNumber(budget.total)}</span>
               <span className="text-[13px] text-muted">tokens per request, from {tools} tools and the system prompt</span>
             </div>
+            {budget.model && (
+              <p className="mt-1 text-[12.5px] text-muted">
+                {contextWindow ? (
+                  <>
+                    {share < 1 ? "<1" : share}% of {budget.model.model}'s {formatWindow(contextWindow.tokens)} context window ({CONTEXT_WINDOW_SOURCE[contextWindow.source]})
+                    {budget.model.maxOutputTokens ? `, with ${formatTokens(budget.model.maxOutputTokens)} kept for the reply` : ""}. The rest is for the conversation.
+                  </>
+                ) : (
+                  <>
+                    {budget.model.name}'s context window isn't known.{" "}
+                    <button className="underline decoration-dotted hover:text-fg" onClick={() => (set({ budgetOpen: false }), openSettings("models"))}>
+                      Set it on the model
+                    </button>{" "}
+                    so Moka can warn before a prompt won't fit.
+                  </>
+                )}
+              </p>
+            )}
             <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-panel-2">
               {groups.map((g, i) => (
                 <div key={g.source} title={`${g.source}: ≈${formatNumber(g.tokens)} tokens`} className={cn("h-full", BAR_COLORS[i % BAR_COLORS.length])} style={{ width: `${(g.tokens / Math.max(1, budget.total)) * 100}%` }} />
@@ -120,13 +148,15 @@ export function BudgetDialog() {
               ))}
             </div>
 
-            {(budget.total > LOCAL_CONTEXT / 2 || tools > MANY_TOOLS) && (
+            {(heavy || tools > MANY_TOOLS) && (
               <div className="mt-4 flex gap-2 rounded-xl border border-warn/30 bg-warn/10 px-3 py-2.5 text-[12.5px]">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
                 <div>
-                  {budget.total > LOCAL_CONTEXT / 2 && (
+                  {heavy && (
                     <p>
-                      That's {share}% of an 8K context window, before the conversation starts. Local models are often run with 8K–32K.
+                      {contextWindow
+                        ? `That's ${share}% of the model's context window, before the conversation starts.`
+                        : "That's " + share + "% of an 8K context window, before the conversation starts. Local models are often run with 8K–32K."}
                     </p>
                   )}
                   {tools > MANY_TOOLS && <p>{tools} tools: models choose the right tool less reliably past about {MANY_TOOLS}.</p>}

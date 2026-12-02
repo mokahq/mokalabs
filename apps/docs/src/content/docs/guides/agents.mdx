@@ -1,72 +1,163 @@
 ---
-title: Remote agents (A2A & AG-UI)
-description: Chat with an agent you already built (LangGraph, CopilotKit, ADK, anything that speaks A2A or AG-UI) and get Moka's UI, generative UI and inspector.
+title: Agents (LangGraph, CrewAI, Hermes…)
+description: Chat with an agent you built with LangGraph, CrewAI, Hermes, ADK, Mastra or anything that speaks A2A or AG-UI. See its graph, state and steps, answer its interrupts, go back to a checkpoint, and test it.
 ---
 
+import agentsGif from "../../../../../../docs/assets/agents-native.gif";
 import agentGif from "../../../../../../docs/assets/agent.gif";
+import hermesGif from "../../../../../../docs/assets/agents-hermes.gif";
+import crewaiGif from "../../../../../../docs/assets/agents-crewai.gif";
+import adkGif from "../../../../../../docs/assets/agents-adk.gif";
+import mastraGif from "../../../../../../docs/assets/agents-mastra.gif";
 import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
 
-Moka doesn't have to call a model directly. Point a workspace at an **agent** and Moka becomes its front end: streaming chat, A2UI rendering, tool cards, approvals and a full event trace in the inspector.
+Moka doesn't have to call a model directly. Point a workspace at an **agent** and Moka becomes its front end and its debugger:
 
-| Protocol | Good for | Conversation state |
-|---|---|---|
-| **[A2A](https://a2a-protocol.org)** (Agent2Agent) | Agents that publish an agent card: Google ADK, A2A SDK agents, many enterprise agents | Kept by the agent (Moka sends `contextId` / `taskId`) |
-| **[AG-UI](https://docs.ag-ui.com)** | LangGraph, CopilotKit, Mastra, Pydantic AI, CrewAI… | Sent by Moka every turn (full history + agent state) |
+- **Chat** with who said what: every reply and tool call says which graph node, crew agent or subagent produced it.
+- **Interrupts and approvals** as forms and approval cards. Your answer resumes the run.
+- **Inspector**: the agent's **Graph** (live), its **State** after each step, and every event in a tree.
+- **Time-travel** (LangGraph): fork from any checkpoint, or edit the state and fork. **Breakpoints** before or after any node.
+- **[Agent tests](/guides/tests/#agent-tests)**: multi-turn tests that check the path the agent took, its interrupts and its state, in CI.
+- **[Traces](/guides/traces/)** from any agent that exports OpenTelemetry, including its own model calls.
 
-## Try it in a minute
+<img src={agentsGif.src} width={agentsGif.width} height={agentsGif.height} alt="A LangGraph travel agent in Moka: the reply is labelled by node, the graph lights up agent, tools and review, the interrupt asks to book the flight, the answer resumes the run, and the State tab shows the booking" />
 
-<Steps>
-1. Start the bundled demo agent. It speaks both protocols:
+## Connect
 
-   ```bash
-   npx @mokalabs/sandbox demo-agent        # A2A card on :4100, AG-UI at /agui
-   ```
+**Settings → Agents → Connect by URL**: paste the agent's address and Moka works out what it is. Or start from a preset.
 
-2. In Moka, open **Settings → Agents → Connect an agent** and pick **Moka demo agent · A2A** (or AG-UI).
-3. Choose it in the model menu in the top bar (agents are listed under the models), and ask *"book a tasting"*.
-</Steps>
-
-You'll get an A2UI booking form from the agent. Pressing **Book it** sends the action back to the agent, which confirms the booking.
-
-## LangGraph with generative UI
-
-<img src={agentGif.src} width={agentGif.width} height={agentGif.height} alt="A LangGraph agent over AG-UI shows a drink menu form; pressing Order shows an order card" />
-
-[`examples/langgraph-a2ui`](https://github.com/mokahq/mokalabs/tree/main/examples/langgraph-a2ui) is a small LangGraph graph served with `ag-ui-langgraph`. Its tools return [A2UI](/generative-ui/a2ui/), so the chat shows a menu form and an order card, and the form's **Order** button goes back to the graph as a `[ui action]` message.
-
-```bash
-pip install -r requirements.txt
-python agent.py              # AG-UI endpoint on http://127.0.0.1:8123/agent
-npx @mokalabs/sandbox        # from the example folder: uses its moka.json
-```
-
-It uses a scripted model so it runs without API keys. Swap in any LangChain chat model to use a real one.
-
-## Configure
+| Framework | How Moka talks to it | Start it with | URL |
+|---|---|---|---|
+| **LangGraph** | Its Agent Server API, no adapter | `langgraph dev` | `http://127.0.0.1:2024` |
+| **CrewAI** | AG-UI ([`ag-ui-crewai`](https://pypi.org/project/ag-ui-crewai/)) | `add_crewai_flow_fastapi_endpoint(app, flow, "/flow")` | `http://127.0.0.1:8000/flow` |
+| **Hermes Agent** | Its API server's runs API | `hermes gateway` with `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` | `http://127.0.0.1:8642` |
+| **Google ADK** | A2A (`to_a2a`) or AG-UI ([`ag-ui-adk`](https://pypi.org/project/ag-ui-adk/)) | `uvicorn` on `to_a2a(root_agent)` | `http://127.0.0.1:8001/.well-known/agent-card.json` |
+| **Mastra** | Its built-in A2A, or AG-UI ([`@ag-ui/mastra`](https://www.npmjs.com/package/@ag-ui/mastra)) | `mastra dev` | `http://localhost:4111` |
+| Pydantic AI, Agno, CopilotKit… | AG-UI or A2A | their AG-UI or A2A endpoint | |
+| Anything behind `/chat/completions` | OpenAI-compatible agent | | `…/v1` |
 
 ```json title="moka.json"
 {
   "agents": [
-    { "id": "support", "name": "Support agent", "protocol": "a2a",
-      "url": "https://agents.example.com/support/.well-known/agent-card.json",
-      "headers": { "Authorization": "Bearer ${SUPPORT_AGENT_TOKEN}" } },
-    { "id": "research", "name": "Research graph", "protocol": "ag-ui",
-      "url": "http://localhost:8000/agent", "shareTools": true }
+    { "id": "travel", "name": "Travel graph", "protocol": "langgraph", "url": "http://127.0.0.1:2024", "assistantId": "travel" },
+    { "id": "crew", "name": "Trip flow", "protocol": "ag-ui", "url": "http://127.0.0.1:8000/flow" },
+    { "id": "hermes", "name": "Hermes", "protocol": "hermes", "url": "http://127.0.0.1:8642", "apiKey": "env:HERMES_API_KEY" },
+    { "id": "support", "name": "Support agent", "protocol": "a2a", "url": "https://agents.example.com/support/.well-known/agent-card.json" }
   ],
-  "workspaces": [
-    { "id": "demo", "name": "Support demo", "agentId": "support", "mcpServerIds": [], "skillIds": [] }
-  ]
+  "workspaces": [{ "id": "travel", "name": "Travel", "agentId": "travel" }]
 }
 ```
 
-| Field | |
-|---|---|
-| `protocol` | `a2a` or `ag-ui` |
-| `url` | **A2A:** the agent card URL (Moka reads the endpoint from it) or the JSON-RPC endpoint itself. **AG-UI:** the URL you POST `RunAgentInput` to |
-| `headers` | Extra request headers; values support `env:NAME` and `${NAME}` |
-| `shareTools` | AG-UI only: offer the workspace's MCP tools and render tool as frontend tools (below) |
+Pick the agent in the model menu in the top bar (agents are listed under the models). See [the config reference](/reference/config/#agents) for every field.
 
-A workspace uses its `agentId` instead of `llmId`. **Test** in the agent form shows the agent card (skills, streaming, A2UI support) or a short AG-UI run.
+## LangGraph
+
+<Steps>
+1. Serve your graph with the Agent Server: `langgraph dev` (it reads `langgraph.json`).
+2. Connect `http://127.0.0.1:2024`. **Test** lists the server's graphs; pick one (`assistantId`), or leave it empty for the first.
+3. Chat. One Moka chat is one LangGraph thread: Moka sends only your new message, and the server keeps the history.
+</Steps>
+
+[`examples/langgraph-native`](https://github.com/mokahq/mokalabs/tree/main/examples/langgraph-native) is a travel agent with a tool, an `interrupt()` and agent tests. It runs without API keys.
+
+- **Steps** come from the run's `tasks` stream: every node's start and end, subgraphs nested under the node that called them.
+- **Interrupts:** when the graph stops at `interrupt(value)`, Moka shows the value and asks for an answer, as a form when the interrupt has a `response_schema`, and resumes with `Command(resume=…)`. LangChain's `HumanInTheLoopMiddleware` (tool calls to approve) goes through the approval bar instead.
+- **State and checkpoints:** after each run Moka reads the thread's state and checkpoint. The **State** tab shows them, and lets you edit the state (`update_state`, without touching `messages`).
+- **Time-travel:** under **State → Checkpoints**, **Fork here** runs the graph on from an earlier checkpoint; **Edit & fork** changes that checkpoint's state first. The reply arrives in the chat as a new turn, and the thread continues from the fork.
+- **Breakpoints:** the inspector's **●** panel lists the graph's nodes. Pause **before** or **after** any of them (LangGraph's `interrupt_before` / `interrupt_after`); Moka asks you to continue.
+- `config` (in `moka.json`) is sent with every run, e.g. `{ "configurable": { "model": "gpt-5.1" } }` to pick the model inside the graph. Add the same graph twice with different `config` to [compare](/guides/compare/) them.
+
+## CrewAI
+
+<img src={crewaiGif.src} width={crewaiGif.width} height={crewaiGif.height} alt="A CrewAI flow in Moka: the crew's researcher and writer run as nested steps, the flow asks to book the trip with the plan to review, approving books it, and the State tab shows the status change" />
+
+Serve a Flow or a Crew with [`ag-ui-crewai`](https://pypi.org/project/ag-ui-crewai/) and connect its URL as AG-UI:
+
+```python
+from ag_ui_crewai import add_crewai_flow_fastapi_endpoint, add_crewai_crew_fastapi_endpoint
+
+add_crewai_flow_fastapi_endpoint(app, TripFlow(), "/flow")   # a Flow
+add_crewai_crew_fastapi_endpoint(app, TripCrew(), "/chat")   # chat with a Crew
+```
+
+- **Steps:** the bridge says where each step sits, so the chat labels replies and tool calls by flow method, crew or agent. The Graph tab shows the tree, for example `plan_trip › TripCrew › Flight researcher, Trip writer`, then `review`, then `book`.
+- **Human feedback:** a `@human_feedback` step that uses `agui_feedback_provider` pauses the flow. Moka asks you its question, shows the output to review, and offers its `emit` outcomes to pick from. Your answer resumes the flow.
+- **Replies:** a flow replies by adding messages to `self.state.messages`; the bridge sends them, and Moka shows each one once. A method's return value isn't sent.
+- **State:** the flow's state after each step, with what changed. The chat history the bridge keeps in state is left out of the view, but still sent back.
+- **Crew chat:** the chat model calls the whole crew as one tool. The crew's agents and their tool calls show under that call, and the call shows the crew's output.
+
+[`examples/crewai`](https://github.com/mokahq/mokalabs/tree/main/examples/crewai) has both endpoints on a scripted model (no API key needed), with agent tests. CrewAI's own A2A server (`A2AServerConfig`) runs on CrewAI AMP; a deployed one can be added as an A2A agent.
+
+For the inside of each agent (its model calls, prompts and tokens, which the bridge doesn't send), send its [traces](/guides/traces/) to Moka with `openinference-instrumentation-crewai`.
+
+## Google ADK
+
+<img src={adkGif.src} width={adkGif.width} height={adkGif.height} alt="A Google ADK travel agent over A2A in Moka: tool cards, the booking confirmation on the book_flight card, then the hand-off to hotel_agent as a second agent step" />
+
+Serve the agent with ADK's own A2A server, or over AG-UI with `ag-ui-adk`:
+
+```python
+from google.adk.a2a.utils.agent_to_a2a import to_a2a
+app = to_a2a(root_agent, port=8001)          # uvicorn app:app --port 8001
+
+from ag_ui_adk import ADKAgent, add_adk_fastapi_endpoint
+add_adk_fastapi_endpoint(app, ADKAgent(adk_agent=root_agent, app_name="travel", user_id="you"), "/agui")
+```
+
+- **Tool calls:** ADK's function calls and results show as tool cards, over both. Over A2A, ADK sends them as data parts, which Moka turns into cards.
+- **Tool confirmation:** a tool with `require_confirmation=True` is asked as an approval on that call's card. Moka answers with ADK's `ToolConfirmation`, in the same A2A task or as the result of `adk_request_confirmation` over AG-UI. Approve and the tool runs; deny and it doesn't.
+- **Sub-agents:** each agent's work is its own step. Over A2A, every event names the agent that wrote it; over AG-UI, Moka follows `transfer_to_agent`. The Graph tab shows `travel_agent` → `hotel_agent`.
+- **Tokens:** counted over A2A, from ADK's usage metadata.
+
+[`examples/google-adk`](https://github.com/mokahq/mokalabs/tree/main/examples/google-adk) serves one agent both ways on a scripted model, with agent tests.
+
+## Mastra
+
+<img src={mastraGif.src} width={mastraGif.width} height={mastraGif.height} alt="A Mastra travel agent over AG-UI in Moka: tool cards, approving book_flight on its card, and the hotel sub-agent as a step with its own find_hotels call" />
+
+**Connect by URL** with your `mastra dev` address (`http://localhost:4111`): Moka finds its agents (`/api/agents`) and connects the first over Mastra's built-in A2A, at `/api/.well-known/<agentId>/agent-card.json`. For more detail, serve it over AG-UI with a Mastra API route that runs [`@ag-ui/mastra`](https://www.npmjs.com/package/@ag-ui/mastra) (see the example).
+
+| | AG-UI | Mastra's A2A |
+|---|---|---|
+| Tool calls with arguments and results | ✓ | Only the one waiting for approval |
+| `requireApproval` as an approval on the tool's card | ✓ | ✓ |
+| Sub-agents (`agents: { … }`) as steps with their own tool calls | ✓ | — |
+
+Approving resumes the run with `{ approved: true }`. A tool's own `suspend()` (A2A) is asked as a form from its resume schema. [`examples/mastra`](https://github.com/mokahq/mokalabs/tree/main/examples/mastra) has both, on a scripted model, with agent tests.
+
+## Hermes Agent
+
+<img src={hermesGif.src} width={hermesGif.width} height={hermesGif.height} alt="Hermes in Moka: an approval before rm -rf, a clarifying question answered from a list, a background subagent whose report appears under it, and a message steered into a running reply" />
+
+<Steps>
+1. Turn on Hermes's API server: in `~/.hermes/.env`, set `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` of at least 16 characters (Hermes ignores shorter keys and leaves the server off). Restart `hermes gateway`.
+2. In Moka, go to **Settings → Agents → Connect by URL** with `http://127.0.0.1:8642`, and enter the key.
+3. Chat. One Moka chat is one Hermes session: Hermes keeps the history, tool results included, and the session shows in Hermes's own session list.
+</Steps>
+
+Moka uses Hermes's runs API:
+
+- **Tool calls:** each one is shown as it starts. When the turn ends, Moka fills in each call's full arguments and result from the session's transcript, because the live stream only has a short preview.
+- **Approvals:** when Hermes wants to run a risky command (`rm -rf`, a write-capable MCP tool), Moka's approval bar asks you. *Approve*, *Allow for session* and *Always* map to Hermes's `once`, `session` and `always`; *Deny* blocks the command, and Hermes is told not to retry it.
+- **Clarifying questions:** Hermes's clarify tool asks you with a form, using its choices when it gives some. The API server leaves this tool out by default. Add it in `config.yaml`: `platform_toolsets: { api_server: [hermes-api-server, clarify] }`.
+- **Subagents:** `delegate_task` runs subagents in the background. Each one shows as a running step, and its report appears under it when it lands in the session. Stop ends the wait; the subagent keeps going in Hermes. **Inspector → Graph** shows the tree.
+- **Steer:** while a run works, type a message and press **Steer** (or Enter) to send it into the run. It shows in the chat where it landed. **Stop** stops the run in Hermes.
+- **Retry and edit:** if you go back to an earlier message, Hermes's session has already moved past it. Moka starts a new session for that branch and sends it the conversation up to that point, so the original session isn't changed.
+
+Steer and clarifying questions need a Hermes from after 0.19; the rest works with 0.19 too. [`examples/hermes`](https://github.com/mokahq/mokalabs/tree/main/examples/hermes) runs Hermes with a scripted model, so you don't need an API key, and has agent tests for each of these.
+
+Any other agent with an OpenAI-style `/chat/completions` endpoint can be added as **OpenAI-compatible**; Hermes-style `*.tool.progress` events show as tool cards.
+
+## A2A and AG-UI
+
+| Protocol | Good for | Conversation state |
+|---|---|---|
+| **[A2A](https://a2a-protocol.org)** (Agent2Agent) | Agents that publish an agent card: Google ADK, A2A SDK agents, CrewAI's A2A server, many enterprise agents | Kept by the agent (Moka sends `contextId` / `taskId`) |
+| **[AG-UI](https://docs.ag-ui.com)** | CrewAI, Mastra, Pydantic AI, CopilotKit, LangGraph via `ag-ui-langgraph`… | Sent by Moka every turn (full history + agent state) |
+
+Start the bundled demo agent to try both: `npx @mokalabs/sandbox demo-agent` (A2A card on `:4100`, AG-UI at `/agui`), then pick **Moka demo agent** in Settings → Agents.
+
+<img src={agentGif.src} width={agentGif.width} height={agentGif.height} alt="A LangGraph agent over AG-UI shows a drink menu form; pressing Order shows an order card" />
 
 <Tabs>
 <TabItem label="A2A">
@@ -76,14 +167,16 @@ Moka sends `message/stream` (SSE), or `message/send` when the card says the agen
 - **A2UI** from DataParts (`mimeType: application/json+a2ui`). Moka activates the A2UI extension with the `X-A2A-Extensions` header when the card declares it.
 - **Other data parts** as expandable JSON cards, and **file parts** as links.
 
-Button presses on A2UI surfaces go back as a DataPart: `{ "version": "v0.9", "action": {…}, "userAction": {…} }`. Attachments are sent as FileParts. The `contextId` (and `taskId` while a task is `input-required`) is carried across turns automatically.
+Button presses on A2UI surfaces go back as a DataPart: `{ "version": "v0.9", "action": {…}, "userAction": {…} }`. Attachments are sent as FileParts. The `contextId` (and `taskId` while a task is `input-required`) is carried across turns automatically; an `input-required` task shows as "waiting for you", and your next message answers it.
 </TabItem>
 <TabItem label="AG-UI">
 Moka POSTs `RunAgentInput` (thread id, full message history, agent state, tools) and reads the event stream:
 
 - `TEXT_MESSAGE_*` → streaming text, `THINKING_*` / `REASONING_*` → reasoning
 - `TOOL_CALL_*` and `TOOL_CALL_RESULT` → tool cards
-- `STATE_SNAPSHOT` / `STATE_DELTA` → agent state, sent back on the next turn
+- `STEP_STARTED` / `STEP_FINISHED` → steps; their `rawEvent.attribution` (`step_id`, `parent_step_id`, `path`) places each one in the tree
+- `STATE_SNAPSHOT` / `STATE_DELTA` → agent state, shown in the State tab and sent back on the next turn
+- `RUN_FINISHED` with `outcome: { type: "interrupt" }` (or the `on_interrupt` custom event) → Moka asks you, then runs again with `resume: [{ interruptId, status, payload }]`
 - `CUSTOM`, `ACTIVITY_SNAPSHOT` or `RAW` events that carry A2UI → rendered surfaces
 - `RUN_ERROR` → an error in the chat
 
@@ -91,21 +184,16 @@ A2UI button presses arrive as a `[ui action] {…}` user message.
 </TabItem>
 </Tabs>
 
-## Give an AG-UI agent your MCP tools
+### Give an AG-UI agent your MCP tools
 
-With `shareTools`, the workspace's MCP tools (and the [render tool](/generative-ui/customize/)) are sent as AG-UI **frontend tools**. When the agent calls one:
-
-1. Moka runs it against the MCP server, with [approvals](/guides/approvals/) if they apply.
-2. The result is added to the history as a tool message, and the run continues automatically.
-
-So a LangGraph agent in development can use GitHub, your filesystem or your company's MCP servers without any wiring in the agent.
-
-<Aside type="tip">Compare works with agents too. Put your agent in one lane and a raw model in another to see what your orchestration adds.</Aside>
+With `shareTools`, the workspace's MCP tools (and the [render tool](/generative-ui/customize/)) are sent as AG-UI **frontend tools**. When the agent calls one, Moka runs it against the MCP server, with [approvals](/guides/approvals/) if they apply, adds the result to the history and continues the run. So an agent in development can use GitHub, your filesystem or your company's MCP servers without any wiring in the agent.
 
 ## Inspector
 
-Agent runs show up as `agent.request` (what Moka sent), `agent.event` (each A2A result or AG-UI event) and `agent.response`, plus the usual `tool.*` events for frontend tools.
+- **Graph:** LangGraph's own graph (from `/assistants/{id}/graph`), with visited nodes filled in and counted, the running one outlined. For other agents, the tree of steps the last turn went through. **Pin** puts it next to the chat.
+- **State:** each step's update and the agent's state now, with what changed. LangGraph also lists its checkpoints here, to fork from.
+- **Events:** `agent.request` (what Moka sent), `agent.event` (each A2A result, AG-UI event, LangGraph update or Hermes event, nested under its step) and `agent.response`, plus `tool.*` events for the agent's tool calls. The token and tool-call counters include agents.
 
-Events are **grouped by graph node**: everything between `STEP_STARTED` and `STEP_FINISHED` for a node (tool calls, state deltas, messages) is nested under it, and the finished step shows the node's duration. AG-UI doesn't tag events with a step id, so when a node starts while another is still running (parallel branches or a subgraph) Moka labels it `· overlaps <node>` and nests the following events under the most recent node: treat that grouping as best-effort.
+When steps carry no ids (some AG-UI adapters), a step that starts while another is running is labelled `· overlaps <node>` and nested under the most recent one: treat that grouping as best-effort. Adapters that re-emit every framework event as `RAW` (`ag-ui-langgraph` does by default) are collapsed into one **`AG-UI RAW × N (collapsed)`** entry; pass `emit_raw_events=False` to `LangGraphAgent` to skip them at the source.
 
-Some adapters re-emit every framework event as an AG-UI `RAW` event (`ag-ui-langgraph` does this by default, often dozens per run). Moka collapses them into a single **`AG-UI RAW × N (collapsed)`** entry just before `RUN_FINISHED`; click it to see the first 200. RAW events that carry A2UI are still rendered. To skip them at the source with LangGraph, pass `emit_raw_events=False` to `LangGraphAgent`.
+<Aside type="tip">[Compare](/guides/compare/) works with agents too: put your agent in one lane and a raw model in another to see what your orchestration adds, or two configs of the same LangGraph graph side by side.</Aside>

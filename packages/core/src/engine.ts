@@ -4,6 +4,7 @@ import { runTranscription, silentWav, transcribe } from "./transcribe.js";
 import { dynamicTool, generateText, jsonSchema, stepCountIs, type ModelMessage } from "ai";
 import path from "node:path";
 import { contextBudget, type ContextBudget } from "./budget.js";
+import { clearContextWindowCache, resolveContextWindow } from "./context-window.js";
 import { scanServer, serverKey, ToolPins, type ServerSecurity } from "./security.js";
 import { runToolTests, suggestTests, type RunTestsOptions, type TestResult } from "./tests.js";
 import { activeWorkspace, parseConfig, type AgentConfig, type LlmProfile, type McpServerConfig, type MokaConfig, type ToolTest, type Workspace } from "./config.js";
@@ -22,10 +23,12 @@ import {
 } from "./catalog.js";
 import { OAuthStore } from "./oauth.js";
 import { runRemoteAgent, testRemoteAgent } from "./remote-agent.js";
-import { InteractionBroker, type InteractionHandler, type InteractionResponse } from "./interactions.js";
+import { getLangGraphGraph, getLangGraphHistory, resolveAssistant, updateLangGraphState, type LangGraphGraph } from "./agents/langgraph.js";
+import { InteractionBroker, type InteractionHandler, type InteractionRequest, type InteractionResponse, type ResponseFor } from "./interactions.js";
 import type { McpTool } from "./mcp.js";
 import type { CreateMessageRequest, CreateMessageResult } from "@modelcontextprotocol/client";
 import { EventBus } from "./events.js";
+import { TraceReceiver } from "./otlp.js";
 import { errorMessage, McpManager, type CommandResolver } from "./mcp.js";
 import { createModel, listModels } from "./providers.js";
 import { loadSkill, type LoadedSkill } from "./skills.js";
@@ -83,6 +86,10 @@ export interface ChatRequest {
   forkOf?: ForkInfo;
   /** Web search is on for this message (the Search button). */
   webSearch?: boolean;
+  /** LangGraph time-travel: continue the thread from this checkpoint. */
+  agentCheckpoint?: string;
+  /** Tests: answers to the agent's interrupts and approvals, in order, instead of asking the user. */
+  answers?: unknown[];
 }
 
 /** Where a forked run branches off, and what was changed there. */
@@ -101,6 +108,8 @@ export interface ForkInfo {
  */
 export class MokaEngine {
   readonly bus: EventBus;
+  /** OpenTelemetry traces from agents (OTLP/HTTP), into the inspector. */
+  readonly traces: TraceReceiver;
   readonly mcp: McpManager;
   readonly interactions: InteractionBroker;
   /** `serverId/tool` pairs the user allowed for the rest of this process. */
@@ -118,6 +127,7 @@ export class MokaEngine {
     this.store = options.store;
     this.baseDir = options.baseDir ?? (options.store ? path.dirname(options.store.file) : process.cwd());
     this.bus = options.bus ?? new EventBus();
+    this.traces = new TraceReceiver(this.bus);
     this.interactions = new InteractionBroker(this.bus, options.onInteraction);
     this.mcp = new McpManager(this.bus, this.env, options.resolveCommand, {
       interactions: this.interactions,
@@ -230,6 +240,12 @@ export class MokaEngine {
     return (id && this.config.workspaces.find((w) => w.id === id)) || activeWorkspace(this.config);
   }
 
+  /** What the model's server or gateway says its context window is (the profile's own setting left out). */
+  async detectContextWindow(profile: LlmProfile) {
+    clearContextWindowCache();
+    return resolveContextWindow({ ...profile, contextWindow: undefined }, this.env);
+  }
+
   llm(id?: string): LlmProfile | undefined {
     return this.config.llms.find((l) => l.id === id) ?? this.config.llms[0];
   }
@@ -248,8 +264,10 @@ export class MokaEngine {
   async contextBudget(workspaceId?: string): Promise<ContextBudget> {
     const workspace = this.workspace(workspaceId);
     const servers = this.config.mcpServers.filter((s) => workspace.mcpServerIds.includes(s.id));
-    const [skills, catalogs] = await Promise.all([this.loadSkills(workspace.skillIds), this.loadCatalogs()]);
-    return contextBudget({ workspace, servers, states: servers.map((s) => this.mcp.state(s.id)), skills, catalogs });
+    const llm = this.llm(workspace.llmId);
+    const [skills, catalogs, contextWindow] = await Promise.all([this.loadSkills(workspace.skillIds), this.loadCatalogs(), llm ? resolveContextWindow(llm, this.env) : undefined]);
+    const budget = contextBudget({ workspace, servers, states: servers.map((s) => this.mcp.state(s.id)), skills, catalogs });
+    return llm ? { ...budget, model: { name: llm.name, model: llm.model, ...(contextWindow ? { contextWindow } : {}), ...(llm.maxOutputTokens ? { maxOutputTokens: llm.maxOutputTokens } : {}) } } : budget;
   }
 
   /** Answer a pending approval / elicitation / sampling request. */
@@ -453,6 +471,9 @@ export class MokaEngine {
         signal: request.signal,
         env: this.env,
         authorizeTool: this.authorizer(workspace),
+        // Interrupts and approvals from the agent: the chat's approval bar and forms (tests answer for you).
+        ask: request.answers ? answerFrom(request.answers) : (req, signal) => this.interactions.request(req, signal),
+        ...(request.agentCheckpoint ? { checkpointId: request.agentCheckpoint } : {}),
       });
       return;
     }
@@ -520,6 +541,34 @@ export class MokaEngine {
     return testRemoteAgent(agent, this.env);
   }
 
+  private agentById(id: string): AgentConfig {
+    const agent = this.config.agents.find((a) => a.id === id);
+    if (!agent) throw new Error(`No agent "${id}"`);
+    return agent;
+  }
+
+  /** An agent's graph, for the inspector's Graph tab (LangGraph only; others are drawn from the steps they ran). */
+  async agentGraph(id: string, assistantId?: string): Promise<{ kind: "langgraph"; assistantId: string; graph: LangGraphGraph } | { kind: "none" }> {
+    const agent = this.agentById(id);
+    if (agent.protocol !== "langgraph") return { kind: "none" };
+    const assistant = assistantId ?? (await resolveAssistant(agent, this.env));
+    return { kind: "langgraph", assistantId: assistant, graph: await getLangGraphGraph(agent, assistant, this.env) };
+  }
+
+  /** LangGraph: a thread's checkpoints, newest first (time-travel). */
+  agentHistory(id: string, threadId: string) {
+    const agent = this.agentById(id);
+    if (agent.protocol !== "langgraph") throw new Error("Only LangGraph agents keep checkpoints Moka can read");
+    return getLangGraphHistory(agent, threadId, this.env);
+  }
+
+  /** LangGraph: change a thread's state (State tab, edit-and-fork). */
+  updateAgentState(id: string, threadId: string, body: { values: unknown; as_node?: string; checkpoint_id?: string }) {
+    const agent = this.agentById(id);
+    if (agent.protocol !== "langgraph") throw new Error("Only LangGraph agents keep state on the server");
+    return updateLangGraphState(agent, threadId, body, this.env);
+  }
+
   listModels(profile: LlmProfile): Promise<string[]> {
     return listModels(profile, this.env);
   }
@@ -528,4 +577,23 @@ export class MokaEngine {
     this.interactions.cancelAll();
     await this.mcp.closeAll();
   }
+}
+
+/** Answers an agent's interrupts and approvals from a list (tests), in order; declines once it runs out. */
+function answerFrom(answers: unknown[]): <R extends InteractionRequest>(request: R) => Promise<ResponseFor<R>> {
+  const queue = [...answers];
+  return async (request) => {
+    const next = queue.shift();
+    const none = next === undefined;
+    switch (request.kind) {
+      case "tool-approval":
+        return { approved: !none && next !== false && next !== "reject" && next !== "deny" } as ResponseFor<typeof request>;
+      case "elicitation":
+        return (none ? { action: "decline" } : { action: "accept", content: next && typeof next === "object" ? (next as Record<string, unknown>) : { answer: next } }) as ResponseFor<typeof request>;
+      case "sampling":
+        return { approved: !none } as ResponseFor<typeof request>;
+      default:
+        return { action: "continue" } as unknown as ResponseFor<typeof request>;
+    }
+  };
 }

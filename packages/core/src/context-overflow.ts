@@ -1,4 +1,5 @@
 import type { LlmProfile } from "./config.js";
+import type { ContextWindow } from "./context-window.js";
 
 /**
  * The prompt didn't fit in the model's context window. Every provider words it
@@ -57,7 +58,8 @@ export async function loadedContextLength(llm: LlmProfile, fetcher: typeof fetch
  * took the room, and how to fix it for their kind of model. The provider's own
  * words come last.
  */
-export function explainContextOverflow(llm: LlmProfile, size: PromptSize, original: string, loaded?: number): string {
+export function explainContextOverflow(llm: LlmProfile, size: PromptSize, original: string | undefined, window?: ContextWindow | number): string {
+  if (typeof window === "number") window = { tokens: window, source: "lm-studio" };
   const tools = [...size.tools].sort((a, b) => b.tokens - a.tokens);
   const toolTotal = tools.reduce((n, t) => n + t.tokens, 0);
   const toolCount = tools.reduce((n, t) => n + t.count, 0);
@@ -67,11 +69,20 @@ export function explainContextOverflow(llm: LlmProfile, size: PromptSize, origin
     size.system ? `≈${fmt(size.system)} for the system prompt, skills and server instructions` : "",
     `≈${fmt(size.conversation)} for the conversation`,
   ].filter(Boolean);
-  const window = loaded ? ` LM Studio loaded it with a ${fmt(loaded)}-token context.` : "";
+  const known = !window
+    ? ""
+    : window.source === "lm-studio"
+      ? ` LM Studio loaded it with a ${fmt(window.tokens)}-token context.`
+      : window.source === "ollama"
+        ? ` Ollama loaded it with a ${fmt(window.tokens)}-token context.`
+        : window.source === "setting"
+          ? ` Its context window is set to ${fmt(window.tokens)} tokens (Settings → Models → Advanced).`
+          : ` Its context window is ${fmt(window.tokens)} tokens.`;
   const fix = isLmStudio(llm)
     ? `In LM Studio, reload the model with a larger context length (${total > 12_000 ? "32768" : "16384"} or more): My Models → the model's settings → Context Length.`
     : llm.provider === "ollama"
       ? "In Ollama, raise the context: set num_ctx on the model, or start it with OLLAMA_CONTEXT_LENGTH=16384 (or more)."
       : "Use a model with a larger context window.";
-  return `${llm.name} (${llm.model}) can't fit the prompt in its context window.${window} Moka sent about ${fmt(total)} tokens: ${parts.join(", ")}. ${fix} Or hide tools this workspace doesn't need (the context budget shows what each one costs). (${original})`;
+  const sent = original === undefined ? `Moka didn't send it: the prompt is about ${fmt(total)} tokens` : `Moka sent about ${fmt(total)} tokens`;
+  return `${llm.name} (${llm.model}) can't fit the prompt in its context window.${known} ${sent}: ${parts.join(", ")}. ${fix} Or hide tools this workspace doesn't need (the context budget shows what each one costs).${original === undefined ? "" : ` (${original})`}`;
 }

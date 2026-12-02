@@ -11,7 +11,7 @@ import type { Part } from "../types";
 import { Highlighted } from "./Code";
 import { MermaidDiagram } from "./Diagram";
 import { Markdown } from "./Markdown";
-import { CopyButton, IconButton, JsonView, Spinner, cn } from "./ui";
+import { CopyButton, IconButton, JsonView, Spinner, cn, useIsPhone } from "./ui";
 
 const WIDTH_KEY = "moka.preview.width";
 const MAX_ROWS = 1000;
@@ -105,6 +105,7 @@ function download(item: PreviewItem, content: Loaded) {
  * tool makes open here on their own.
  */
 export function PreviewPane() {
+  const phone = useIsPhone();
   const session = useStore((s) => s.session);
   const previewId = useStore((s) => s.previewId);
   const openPreview = useStore((s) => s.openPreview);
@@ -149,8 +150,9 @@ export function PreviewPane() {
   };
 
   return (
-    <aside className="relative hidden min-w-[320px] shrink flex-col border-l border-line bg-panel md:flex" style={{ width: paneWidth }} aria-label="File preview">
-      <div className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-accent/20" onPointerDown={startResize} title="Drag to resize" />
+    // On a phone, over the chat (full screen); beside it otherwise, resizable.
+    <aside className={phone ? "absolute inset-0 z-40 flex flex-col bg-panel" : "relative flex min-w-[320px] shrink flex-col border-l border-line bg-panel"} style={phone ? undefined : { width: paneWidth }} aria-label="File preview">
+      {!phone && <div className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-accent/20" onPointerDown={startResize} title="Drag to resize" />}
       <header className="flex items-center gap-2 border-b border-line px-3 py-2">
         <KindIcon kind={kind} className="h-4 w-4 shrink-0 text-accent" />
         <div className="relative min-w-0 flex-1">

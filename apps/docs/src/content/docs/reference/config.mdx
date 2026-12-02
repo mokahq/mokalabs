@@ -51,6 +51,7 @@ Missing variables resolve to an empty string.
 | `stream` | boolean? | `false`: ask for each reply in one response instead of a stream (for gateways that don't stream reliably). Default: stream |
 | `temperature` | number? | 0–2 |
 | `maxOutputTokens` | integer? | |
+| `contextWindow` | integer? | Tokens the model reads and writes per request. Unset: detected from LM Studio, Ollama or OpenRouter, or the published size of well-known hosted models. Used to check prompts before sending and in the context budget. See [models](/guides/models/#context-window) |
 | `timeoutMs` | integer? | How long to wait for the model before ending the run with an error: for the start of each reply, and (up to 2 minutes) for a pause mid-reply. Default 300000 (5 minutes). Time spent in tools and approvals doesn't count |
 | `providerOptions` | object? | Passed to the AI SDK as `providerOptions` (they win over Moka's reasoning options) |
 | `reasoning` | `auto` · `off` · `low` · `medium` · `high`? | Show the model's thinking in the chat. `auto` (default) asks for it where the model can reason; a level also sets the effort; `off` asks the model not to think. See [chat](/guides/chat/#see-how-the-model-thinks) |
@@ -94,16 +95,22 @@ Missing variables resolve to an empty string.
 
 ## `agents[]`
 
-Remote agents. See [Remote agents](/guides/agents/).
+Agents to chat with, inspect and test. See [Agents](/guides/agents/).
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | string | Unique id, referenced by `workspaces[].agentId` |
+| `id` | string | Unique id, referenced by `workspaces[].agentId` and `agent:<id>` in tests |
 | `name` | string | Display name |
-| `protocol` | `a2a` · `ag-ui` | |
-| `url` | string | A2A: agent card or endpoint. AG-UI: run endpoint |
+| `protocol` | `langgraph` · `hermes` · `ag-ui` · `a2a` · `openai-agent` | How Moka talks to it |
+| `url` | string | LangGraph: Agent Server. Hermes: API server. A2A: agent card or endpoint. AG-UI: run endpoint. OpenAI-compatible: base URL (`…/v1`) |
 | `headers` | object? | Request headers (`env:NAME` / `${NAME}` supported) |
+| `apiKey` | string? | Sent as `Authorization: Bearer` (`env:NAME` supported; redacted on export) |
 | `shareTools` | boolean? | AG-UI: offer the workspace's MCP tools as frontend tools |
+| `assistantId` | string? | LangGraph: the graph or assistant to run (default: the first) |
+| `config` | object? | LangGraph: the run's `config`, e.g. `{ "configurable": { … } }` |
+| `inputKey` | string? | LangGraph: the state key your message goes in (default `messages`) |
+| `interruptBefore` · `interruptAfter` | string[]? | LangGraph: nodes to pause at ([breakpoints](/guides/agents/#langgraph)) |
+| `model` | string? | Hermes and OpenAI-compatible: the model name to send |
 
 ## `catalogs[]`
 
@@ -124,7 +131,7 @@ A2UI component catalogs. See [custom catalogs](/generative-ui/catalogs/).
 | `id` | string | Unique id |
 | `name` | string | Display name |
 | `llmId` | string? | Default model (falls back to the first) |
-| `agentId` | string? | Chat with this remote agent instead of the model |
+| `agentId` | string? | Chat with this [agent](/guides/agents/) instead of the model |
 | `mcpServerIds` | string[] | Enabled servers |
 | `skillIds` | string[] | Enabled skills |
 | `systemPrompt` | string? | |
@@ -133,7 +140,7 @@ A2UI component catalogs. See [custom catalogs](/generative-ui/catalogs/).
 | `maxSteps` | integer? | 1–100, default 12 |
 | `generativeUi` | boolean \| object? | `false` to turn off the render tool, or [settings](/generative-ui/customize/): `toolName`, `catalogIds`, `standard`, `allow`, `deny`, `instructions`, `description`, `examples`, `repair`, `theme`. Default on |
 | `requireApproval` | boolean? | Ask before every MCP tool call in this workspace |
-| `tests` | object[]? | [Tool tests](/guides/tests/): `id`, `name?`, `prompt`, `expectTools?`, `forbidTools?`, `expectArgs?` (by tool name), `answerIncludes?` |
+| `tests` | object[]? | [Tool tests](/guides/tests/): `id`, `name?`, `prompt`, `expectTools?`, `forbidTools?`, `expectArgs?` (by tool name), `answerIncludes?`; for [agents](/guides/tests/#agent-tests) also `turns?`, `expectSteps?`, `forbidSteps?`, `expectInterrupts?`, `expectState?` |
 | `breakpoints` | object[]? | [Breakpoints](/guides/breakpoints/): `id`, `on` (`before-tool` · `after-tool` · `error` · `model-step`), `tool?` (name or `server/tool`), `when?` (`{arg, op: eq\|ne\|contains\|gt\|lt\|exists, value?}`), `enabled?` |
 | `breakpointsActive` | boolean? | `false` keeps the breakpoints without stopping at them |
 
