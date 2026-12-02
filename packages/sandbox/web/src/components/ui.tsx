@@ -249,7 +249,8 @@ export function Tabs<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  items: Array<{ value: T; label: ReactNode; icon?: ReactNode }>;
+  /** `title`: the tab's name when its label may be hidden (icon only). */
+  items: Array<{ value: T; label: ReactNode; icon?: ReactNode; title?: string }>;
   className?: string;
   size?: "sm" | "md";
 }) {
@@ -259,6 +260,7 @@ export function Tabs<T extends string>({
         <button
           key={item.value}
           type="button"
+          {...(item.title ? { title: item.title, "aria-label": item.title } : {})}
           onClick={() => onChange(item.value)}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-all",
@@ -362,7 +364,7 @@ export function JsonView({ value, className, maxHeight = "24rem" }: { value: unk
   const html = typeof value !== "string" || isJsonText(text) ? highlightJson(text) : escapeHtml(text);
   return (
     <div className={cn("group relative rounded-lg border border-line bg-panel-2", className)}>
-      <CopyButton text={text} className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100" />
+      <CopyButton text={text} className="touch-show absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100" />
       <pre
         className="overflow-auto p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all"
         style={{ maxHeight }}
@@ -433,4 +435,27 @@ export function formatMs(ms?: number): string {
 export function formatNumber(n?: number): string {
   if (n === undefined || n === null) return "–";
   return n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString();
+}
+
+
+/** Phones (narrower than Tailwind's `md`): the sidebar and inspector open over the page instead of beside it. */
+export const PHONE_QUERY = "(max-width: 767px)";
+export function isPhone(): boolean {
+  return typeof matchMedia === "function" && matchMedia(PHONE_QUERY).matches;
+}
+export function useIsPhone(): boolean {
+  return useMediaQuery(PHONE_QUERY);
+}
+
+export function useMediaQuery(media: string): boolean {
+  const [matches, setMatches] = useState(() => typeof matchMedia === "function" && matchMedia(media).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const query = matchMedia(media);
+    const onChange = () => setMatches(query.matches);
+    onChange();
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, [media]);
+  return matches;
 }

@@ -21,6 +21,7 @@ import {
   Wrench,
   Zap,
   Globe,
+  CornerDownRight,
 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -31,6 +32,7 @@ import { DOCX, documentText } from "../extract";
 import { REPO_URL } from "../links";
 import { AUDIO_ACCEPT, ReasoningPicker, RecordButton, isAudioFile } from "./ModelControls";
 import { SearchControl } from "./SearchControl";
+import { InterruptCard, StepChip } from "./AgentParts";
 import { previewKind } from "../preview";
 import { MokaPortrait, useMokaBranding } from "./Moka";
 import { ApprovalBar, usePendingApproval } from "./Interactions";
@@ -241,7 +243,7 @@ function MessageView({ message, live, last }: { message: UiMessage; live: boolea
             <div className="rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-fg">{text}</div>
             {!streaming && (
               // To the left of the bubble, shown on hover: takes no space and covers nothing.
-              <div className="absolute right-full bottom-0.5 mr-1.5 flex items-center gap-0.5 whitespace-nowrap text-subtle opacity-0 transition-opacity group-hover/user:opacity-100 focus-within:opacity-100">
+              <div className="absolute right-full bottom-0.5 mr-1.5 flex items-center gap-0.5 whitespace-nowrap text-subtle opacity-0 transition-opacity touch-show group-hover/user:opacity-100 focus-within:opacity-100">
                 {message.meta?.sentAt && (
                   <span className="mr-1 text-[11px]" title={new Date(message.meta.sentAt).toLocaleString()}>
                     {timeAgo(message.meta.sentAt, now)}
@@ -281,6 +283,8 @@ function MessageView({ message, live, last }: { message: UiMessage; live: boolea
         {message.parts.map((part, i) => (
           <Fragment key={i}>
             {i === inherited && inherited > 0 && <ForkDivider message={message} />}
+            {/* Remote agents: which node or agent wrote what follows. */}
+            {"step" in part && part.step && part.step.id !== (message.parts[i - 1] as { step?: { id: string } } | undefined)?.step?.id && <StepChip step={part.step} />}
             {/* Parts shared with the branch this one was forked from are dimmed. */}
             <div className={cn("group/part relative", i < inherited && "opacity-60 transition-opacity hover:opacity-100")}>
               {!streaming && part.type !== "attachment" && (
@@ -398,6 +402,7 @@ function PartView({ part, messageId, live }: { part: Part; messageId: string; li
     );
   }
   if (part.type === "reasoning") return <Reasoning text={part.text} live={live} ms={part.ms} />;
+  if (part.type === "interrupt") return <InterruptCard part={part} />;
   return (
     <div className="space-y-2">
       <ToolCard part={part} />
@@ -652,7 +657,32 @@ type PromptInfo = { serverId: string; serverName: string; name: string; descript
  */
 function WaitingForYou() {
   const approval = useStore((s) => Object.values(s.interactions).find((i) => i.kind === "tool-approval"));
+  // Is there a tool card for it? Agents' approvals (a LangChain human-in-the-loop request) may have none.
+  const [hasCard, setHasCard] = useState(true);
+  const cardId = approval?.kind === "tool-approval" ? `tool-${approval.toolCallId}` : "";
+  useEffect(() => {
+    if (!cardId) return;
+    const check = () => setHasCard(Boolean(document.getElementById(cardId)));
+    check();
+    const timer = setTimeout(check, 300);
+    return () => clearTimeout(timer);
+  }, [cardId]);
   if (!approval || approval.kind !== "tool-approval") return null;
+  if (!hasCard) {
+    // Nothing to scroll to: ask here, above the box, rather than in a panel over it.
+    return (
+      <div className="absolute right-0 bottom-full left-0 z-10 mb-2 overflow-hidden rounded-xl border border-warn/40 bg-elev shadow-soft">
+        <div className="flex items-center gap-2 px-3 pt-2 text-[12.5px] text-muted">
+          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-warn" />
+          Waiting for your OK
+        </div>
+        <div className="px-3 pt-1 pb-2">
+          <JsonView value={approval.input ?? {}} maxHeight="7rem" />
+        </div>
+        <ApprovalBar approval={approval} />
+      </div>
+    );
+  }
   return (
     <div className="absolute right-0 bottom-full left-0 z-10 mb-2 flex items-center gap-2 rounded-xl border border-warn/40 bg-elev px-3 py-2 text-[13px] shadow-soft">
       <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-warn" />
@@ -690,7 +720,7 @@ export function Composer({
   const streaming = busy ?? storeStreaming;
   const stop = onStop ?? storeStop;
   const presenter = useStore((s) => s.presenter);
-  const hasModel = useStore((s) => s.config.llms.length > 0 || Boolean(s.workspace().agentId && s.config.agents.some((a) => a.id === s.workspace().agentId)));
+  const hasModel = useStore((s) => s.config.llms.length > 0 || Boolean(s.workspace()?.agentId && s.config.agents.some((a) => a.id === s.workspace()?.agentId)));
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [menu, setMenu] = useState<"resources" | undefined>();
@@ -700,8 +730,21 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const rich = !onSend; // attachments, resources and prompts only in the main chat
+  // Hermes runs take messages while they work: Steer sends one into the running run.
+  const steerable = useStore((s) => rich && s.config.agents.find((a) => a.id === s.workspace()?.agentId)?.protocol === "hermes");
+  const liveRunId = useStore((s) => [...s.session.messages].reverse().find((m) => m.role === "assistant")?.meta?.runId);
+  const steer = async () => {
+    if (!text.trim() || !liveRunId) return;
+    try {
+      await api("/api/agents/steer", { body: { runId: liveRunId, text } });
+      toast("Sent to the running agent", "success");
+      setText("");
+    } catch (e: any) {
+      toast(e?.message ?? "Couldn't steer the run", "error");
+    }
+  };
   // The main chat's model: what it's for (chat or speech-to-text) and how its thinking can be set.
-  const llm = useStore((s) => (rich && !s.workspace().agentId ? (s.config.llms.find((l) => l.id === s.workspace().llmId) ?? s.config.llms[0]) : undefined));
+  const llm = useStore((s) => (rich && !s.workspace()?.agentId ? (s.config.llms.find((l) => l.id === s.workspace().llmId) ?? s.config.llms[0]) : undefined));
   const capabilities = useStore((s) => (llm ? s.models[llm.id] : undefined));
   const learnedThinker = useStore((s) => Boolean(llm && s.thinkers.includes(llm.id)));
   const transcribing = capabilities?.kind === "transcription";
@@ -807,6 +850,7 @@ export function Composer({
   };
 
   const submit = () => {
+    if (streaming && steerable && text.trim()) return void steer();
     if ((!text.trim() && attachments.length === 0) || streaming || !hasModel) return;
     if (slash !== undefined && promptMatches.length) {
       pickPrompt(promptMatches[0]!);
@@ -998,9 +1042,16 @@ export function Composer({
             </span>
             <span className="flex-1" />
             {streaming ? (
-              <Button size="sm" variant="secondary" icon={<Square className="h-3 w-3 fill-current" />} onClick={stop}>
-                Stop
-              </Button>
+              <span className="flex items-center gap-1.5">
+                {steerable && text.trim() && (
+                  <Button size="sm" variant="primary" icon={<CornerDownRight className="h-3 w-3" />} onClick={() => void steer()} title="Send this into the run while it works">
+                    Steer
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" icon={<Square className="h-3 w-3 fill-current" />} onClick={stop}>
+                  Stop
+                </Button>
+              </span>
             ) : (
               <button
                 aria-label="Send"

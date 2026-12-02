@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isPhone } from "./components/ui";
 import { api, subscribeEvents } from "./api";
 import { inspectorWindowOpen, showInInspectorWindow } from "./popout";
 import { isDocument, isFullPage, previewKind, replyArtifacts, toolFiles } from "./preview";
@@ -92,6 +93,10 @@ interface State {
   budgetOpen: boolean;
   /** The Search button in the chat input: web_search and web_fetch for the model. Remembered. */
   webSearch: boolean;
+  /** The agent's Graph, pinned next to the chat. Remembered. */
+  graphPinned: boolean;
+  /** AG-UI agents: replace the state the agent gets with the next message (State tab). */
+  setAgentState: (values: unknown) => void;
   setWebSearch: (on: boolean) => void;
   paletteOpen: boolean;
   toasts: Toast[];
@@ -109,7 +114,15 @@ interface State {
   /** `display` replaces what the chat shows (e.g. a UI action chip); the model still gets `text`. */
   send: (
     text: string,
-    options?: { display?: string; via?: "a2ui" | "mcp-app"; attachments?: Attachment[]; /** Retry: resend this exact model content and UI parts. */ replay?: { content: unknown; parts: UiMessage["parts"] } },
+    options?: {
+      display?: string;
+      via?: NonNullable<UiMessage["meta"]>["via"];
+      attachments?: Attachment[];
+      /** Retry: resend this exact model content and UI parts. */
+      replay?: { content: unknown; parts: UiMessage["parts"] };
+      /** LangGraph time-travel: continue the thread from this checkpoint (the text is only shown, not sent). */
+      agentCheckpoint?: string;
+    },
   ) => Promise<void>;
   /** Extra context an MCP App asked to add to the model's next turn (ui/update-model-context). */
   appContext?: string;
@@ -257,9 +270,10 @@ export const useStore = create<State>((set, get) => ({
   streaming: false,
 
   view: "chat",
-  sidebarOpen: pref("sidebar", true),
+  // On a phone the sidebar and inspector cover the page: start with them closed.
+  sidebarOpen: isPhone() ? false : pref("sidebar", true),
   openPreview: (id) => set({ previewId: id }),
-  inspectorOpen: pref("inspector", true),
+  inspectorOpen: isPhone() ? false : pref("inspector", typeof innerWidth !== "number" || innerWidth >= 1280),
   presenter: false,
   theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
   settingsOpen: false,
@@ -267,6 +281,20 @@ export const useStore = create<State>((set, get) => ({
   exportOpen: false,
   budgetOpen: false,
   webSearch: pref("webSearch", false),
+  graphPinned: pref("graphPinned", false),
+  setAgentState: (values) => {
+    const { session } = get();
+    const index = [...session.modelMessages].map((m: any) => Boolean(m?.role === "assistant" && m.providerOptions?.moka)).lastIndexOf(true);
+    if (index < 0) return;
+    const modelMessages = [...session.modelMessages] as any[];
+    const m = modelMessages[index];
+    // The State tab hides the chat and CopilotKit plumbing AG-UI adapters keep in state: keep them.
+    const old = m.providerOptions.moka.state;
+    const kept = old && typeof old === "object" && values && typeof values === "object" && !Array.isArray(values) ? Object.fromEntries(Object.entries(old).filter(([k]) => k === "messages" || k === "copilotkit")) : {};
+    modelMessages[index] = { ...m, providerOptions: { ...m.providerOptions, moka: { ...m.providerOptions.moka, state: Array.isArray(values) || typeof values !== "object" ? values : { ...kept, ...(values as object) } } } };
+    const next = patchSession(session.id, (s) => ({ ...s, modelMessages }));
+    if (next) void persist(next);
+  },
   setWebSearch: (on) => {
     savePref("webSearch", on);
     set({ webSearch: on });
@@ -276,8 +304,10 @@ export const useStore = create<State>((set, get) => ({
   toasts: [],
 
   set: (patch) => {
-    if ("sidebarOpen" in patch) savePref("sidebar", patch.sidebarOpen);
-    if ("inspectorOpen" in patch) savePref("inspector", patch.inspectorOpen);
+    // Opening and closing them on a phone isn't the layout you want on a desktop.
+    if ("sidebarOpen" in patch && !isPhone()) savePref("sidebar", patch.sidebarOpen);
+    if ("inspectorOpen" in patch && !isPhone()) savePref("inspector", patch.inspectorOpen);
+    if ("graphPinned" in patch) savePref("graphPinned", patch.graphPinned);
     set(patch as any);
   },
 
@@ -432,7 +462,8 @@ export const useStore = create<State>((set, get) => ({
       ],
       meta: { sentAt: Date.now(), ...(options?.via ? { via: options.via } : {}) },
     };
-    const modelMessages = [...base.modelMessages, { role: "user", content: options?.replay ? options.replay.content : attachments.length ? toModelContent(content, attachments) : content }];
+    // A checkpoint fork sends no new message: the graph continues from where it was.
+    const modelMessages = options?.agentCheckpoint ? [...base.modelMessages] : [...base.modelMessages, { role: "user", content: options?.replay ? options.replay.content : attachments.length ? toModelContent(content, attachments) : content }];
     const title = base.messages.length === 0 ? (shown || attachments[0]?.name || "Chat").slice(0, 60) : base.title;
     set({ session: { ...base, title, messages: [...base.messages, user], modelMessages } });
     const sessionId = base.id;
@@ -459,6 +490,7 @@ export const useStore = create<State>((set, get) => ({
       modelMessages,
       workspaceId: base.workspaceId,
       webSearch: get().webSearch,
+      ...(options?.agentCheckpoint ? { agentCheckpoint: options.agentCheckpoint } : {}),
       signal: controller.signal,
       onUpdate: (message) => {
         if (get().session.id === sessionId) autoPreview(message);

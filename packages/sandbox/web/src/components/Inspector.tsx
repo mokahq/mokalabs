@@ -29,11 +29,13 @@ import { dockInspector, isInspectorPopout, openInspectorWindow } from "../popout
 import { useStore } from "../store";
 import type { MokaEvent, ToolLineage } from "../types";
 import { BreakpointsPanel } from "./Breakpoints";
+import { AgentGraph } from "./AgentGraph";
+import { AgentCheckpoints, AgentState } from "./AgentState";
 import { LlmStep } from "./LlmTrace";
 import { Highlighted } from "./Code";
 import { IconButton, Input, JsonView, Tabs, cn, formatMs } from "./ui";
 
-type Filter = "all" | "llm" | "tools" | "rpc" | "logs";
+type Filter = "all" | "llm" | "tools" | "rpc" | "logs" | "graph" | "state";
 
 const FILTERS: Record<Filter, (e: MokaEvent) => boolean> = {
   all: () => true,
@@ -41,6 +43,9 @@ const FILTERS: Record<Filter, (e: MokaEvent) => boolean> = {
   tools: (e) => e.kind.startsWith("tool.") || e.kind === "skill.load" || e.kind.startsWith("ui.") || e.kind.startsWith("interaction."),
   rpc: (e) => e.kind === "mcp.rpc" || e.kind === "mcp.http" || e.kind === "mcp.unanswered",
   logs: (e) => e.kind === "mcp.log" || e.kind === "mcp.status" || e.kind === "resource.updated" || e.kind === "log" || e.level === "error",
+  // Not event filters: these tabs show the agent's graph and state instead of the list.
+  graph: () => false,
+  state: () => false,
 };
 
 function meta(e: MokaEvent): { icon: React.ReactNode; tone: string } {
@@ -99,6 +104,10 @@ export function Inspector() {
   const clear = useStore((s) => s.clearEvents);
   const config = useStore((s) => s.config);
   const [filter, setFilter] = useState<Filter>("all");
+  const hasAgent = useStore((s) => Boolean(s.workspace()?.agentId && s.config.agents.some((a) => a.id === s.workspace()?.agentId)));
+  useEffect(() => {
+    if (!hasAgent && (filter === "graph" || filter === "state")) setFilter("all");
+  }, [hasAgent, filter]);
   const [query, setQuery] = useState("");
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<MokaEvent[] | null>(null);
@@ -232,6 +241,8 @@ export function Inspector() {
             { value: "tools", label: "Tools" },
             { value: "rpc", label: "RPC" },
             { value: "logs", label: "Logs" },
+            // Agents: their graph and state.
+            ...(hasAgent ? [{ value: "graph" as const, label: "Graph" }, { value: "state" as const, label: "State" }] : []),
           ]}
         />
         <div className="relative">
@@ -240,7 +251,19 @@ export function Inspector() {
         </div>
       </div>
       {breakpoints && <BreakpointsPanel onClose={() => setBreakpoints(false)} />}
+      {filter === "graph" && (
+        <div className="min-h-0 flex-1">
+          <AgentGraph />
+        </div>
+      )}
+      {filter === "state" && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <AgentState />
+          <AgentCheckpoints />
+        </div>
+      )}
       <div
+        hidden={filter === "graph" || filter === "state"}
         ref={listRef}
         className="min-h-0 flex-1 overflow-y-auto py-1"
         onScroll={(e) => {

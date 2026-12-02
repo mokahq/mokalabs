@@ -1,0 +1,19 @@
+{
+  "name": "moka-example-mastra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "mastra dev",
+    "model": "node scripted-model.mjs"
+  },
+  "dependencies": {
+    "@ag-ui/encoder": "^1.0.5",
+    "@ag-ui/mastra": "^2.1.0",
+    "@ai-sdk/openai-compatible": "^3.0.96",
+    "@mastra/core": "^1.86.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "mastra": "^1.40.2"
+  }
+}

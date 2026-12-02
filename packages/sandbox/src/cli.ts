@@ -21,6 +21,7 @@ const HELP = `
 
   moka test
     -m, --models <a,b>        model ids, names or model names (default: the workspace's model)
+    -a, --agents <a,b>        agent ids or names (LangGraph, CrewAI, Hermes…), alone or with --models
     -w, --workspace <id>      workspace (default: the active one)
         --runs <n>            runs per test and model, to catch flaky behaviour (default 1)
         --tools <mode>        read-only (default): only tools marked read-only really run;
@@ -124,14 +125,23 @@ function openBrowser(url: string): void {
 }
 
 /** `moka test`: run a workspace's tool tests on one or more models, for CI. Returns the exit code. */
-type TestFlags = { models?: string; workspace?: string; runs?: string; tools?: string; json?: boolean; markdown?: string; "min-pass"?: string; baseline?: string; improver?: string; proposals?: string; apply?: boolean };
+type TestFlags = { models?: string; agents?: string; workspace?: string; runs?: string; tools?: string; json?: boolean; markdown?: string; "min-pass"?: string; baseline?: string; improver?: string; proposals?: string; apply?: boolean };
 
 type Baseline = { summary: Array<{ llmId: string; passed: number; total: number }> };
 
 const percent = (passed: number, total: number) => (total ? Math.round((passed / total) * 100) : 0);
 
 /** The scorecard as Markdown: a headline, one row per model, failures folded away. */
-function scorecardMarkdown(input: { workspace: string; summary: Array<{ llmId: string; passed: number; total: number; avgMs: number }>; label: Map<string, string>; failures: Array<{ model: string; test: string; reasons: string[] }>; baseline?: Baseline; ok: boolean }): string {
+function scorecardMarkdown(input: {
+  workspace: string;
+  summary: Array<{ llmId: string; passed: number; total: number; avgMs: number }>;
+  label: Map<string, string>;
+  failures: Array<{ model: string; test: string; reasons: string[] }>;
+  /** Agents: the path each run took, so a PR shows when the route changed. */
+  paths?: Array<{ model: string; test: string; path: string[]; passed: boolean }>;
+  baseline?: Baseline;
+  ok: boolean;
+}): string {
   const passed = input.summary.reduce((n, s) => n + s.passed, 0);
   const total = input.summary.reduce((n, s) => n + s.total, 0);
   const vs = (llmId: string, now: number, total: number) => {
@@ -140,7 +150,7 @@ function scorecardMarkdown(input: { workspace: string; summary: Array<{ llmId: s
     const delta = percent(now, total) - percent(b.passed, b.total);
     return `${b.passed}/${b.total} → ${now}/${total} (${delta > 0 ? "+" : ""}${delta} pts)`;
   };
-  const lines = [`### ${input.ok ? "✅" : "❌"} Moka tool tests: ${passed}/${total} passed (${percent(passed, total)}%)`, "", `Workspace: ${input.workspace}`, ""];
+  const lines = [`### ${input.ok ? "✅" : "❌"} Moka ${input.paths?.length ? "tests" : "tool tests"}: ${passed}/${total} passed (${percent(passed, total)}%)`, "", `Workspace: ${input.workspace}`, ""];
   lines.push(input.baseline ? "| Model | Passed | % | vs baseline | Avg time |" : "| Model | Passed | % | Avg time |", input.baseline ? "|---|---|---|---|---|" : "|---|---|---|---|");
   for (const s of input.summary) {
     const cells = [input.label.get(s.llmId) ?? s.llmId, `${s.passed}/${s.total}`, `${percent(s.passed, s.total)}%`, ...(input.baseline ? [vs(s.llmId, s.passed, s.total)] : []), `${(s.avgMs / 1000).toFixed(1)}s`];
@@ -149,6 +159,11 @@ function scorecardMarkdown(input: { workspace: string; summary: Array<{ llmId: s
   if (input.failures.length) {
     lines.push("", `<details><summary>${input.failures.length} failed run${input.failures.length === 1 ? "" : "s"}</summary>`, "");
     for (const f of input.failures) lines.push(`- **${f.model}** · ${f.test}${f.reasons.length ? `: ${f.reasons.join("; ")}` : ""}`);
+    lines.push("", "</details>");
+  }
+  if (input.paths?.length) {
+    lines.push("", "<details><summary>Agent paths</summary>", "", "| Agent | Test | Path |", "|---|---|---|");
+    for (const p of input.paths) lines.push(`| ${p.model} | ${p.passed ? "✅" : "❌"} ${p.test} | ${p.path.join(" → ")} |`);
     lines.push("", "</details>");
   }
   return lines.join("\n") + "\n";
@@ -196,33 +211,45 @@ async function runTests(configPath: string | undefined, values: TestFlags): Prom
       console.error(`✗ Workspace "${workspace.name}" has no tests. Add some in Moka's Tests view, or under "tests" in ${sandbox.configPath}.`);
       return 2;
     }
-    const wanted = values.models ? values.models.split(",").map((m) => m.trim()).filter(Boolean) : [workspace.llmId ?? config.llms[0]?.id].filter((m): m is string => !!m);
-    const llms = wanted.map((m) => config.llms.find((l) => l.id === m || l.name === m || l.model === m));
-    const missing = wanted.filter((_, i) => !llms[i]);
+    const split = (v?: string) => (v ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+    // Agents run as `agent:<id>`; with neither flag, the workspace's agent or model.
+    const wantedAgents = values.agents ? split(values.agents) : !values.models && workspace.agentId ? [workspace.agentId] : [];
+    const agents = wantedAgents.map((a) => config.agents.find((x) => x.id === a || x.name === a));
+    const missingAgents = wantedAgents.filter((_, i) => !agents[i]);
+    if (missingAgents.length) {
+      console.error(`✗ Unknown agent${missingAgents.length === 1 ? "" : "s"}: ${missingAgents.join(", ")}. Agents: ${config.agents.map((a) => a.id).join(", ") || "(none configured)"}`);
+      return 2;
+    }
+    const wanted = values.models ? split(values.models) : wantedAgents.length ? [] : [workspace.llmId ?? config.llms[0]?.id].filter((m): m is string => !!m);
+    const found = wanted.map((m) => config.llms.find((l) => l.id === m || l.name === m || l.model === m));
+    const missing = wanted.filter((_, i) => !found[i]);
+    const llms = [...found.map((l) => (l ? { id: l.id, name: `${l.name} (${l.model})` } : undefined)), ...agents.map((a) => ({ id: `agent:${a!.id}`, name: `${a!.name} (agent)` }))];
     if (missing.length || !llms.length) {
       console.error(`✗ Unknown model${missing.length === 1 ? "" : "s"}: ${missing.join(", ") || "(none configured)"}. Models: ${config.llms.map((l) => l.id).join(", ")}`);
       return 2;
     }
-    const label = new Map(llms.map((l) => [l!.id, `${l!.name} (${l!.model})`]));
+    const label = new Map(llms.map((l) => [l!.id, l!.name]));
     const name = new Map(tests.map((t) => [t.id, t.name ?? t.prompt.slice(0, 60)]));
     const tty = process.stdout.isTTY && !values.json;
     const paint = (code: number) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
     const [green, red, dim] = [paint(32), paint(31), paint(2)];
-    if (!values.json) console.log(`\n  Testing ${tests.length} test${tests.length === 1 ? "" : "s"} × ${llms.length} model${llms.length === 1 ? "" : "s"}${runs > 1 ? ` × ${runs} runs` : ""} in ${workspace.name} ${dim(`(tools: ${toolMode})`)}\n`);
+    if (!values.json) console.log(`\n  Testing ${tests.length} test${tests.length === 1 ? "" : "s"} × ${[found.length ? `${found.length} model${found.length === 1 ? "" : "s"}` : "", agents.length ? `${agents.length} agent${agents.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ")}${runs > 1 ? ` × ${runs} runs` : ""} in ${workspace.name} ${dim(`(tools: ${toolMode})`)}\n`);
     const results = [];
     for await (const r of engine.runTests({ workspaceId: workspace.id, llmIds: llms.map((l) => l!.id), runs, toolMode })) {
       results.push(r);
       if (values.json) continue;
       const head = `  ${r.passed ? green("✓") : red("✗")} ${label.get(r.llmId)}  ${name.get(r.testId)}${runs > 1 ? dim(` #${r.run}`) : ""} ${dim(`${(r.durationMs / 1000).toFixed(1)}s`)}`;
       console.log(head);
+      if (r.path?.length) console.log(`      ${dim(r.path.join(" → "))}`);
       for (const reason of r.reasons) console.log(`      ${red(reason)}`);
     }
     const summary = summarize(results);
     const passRate = results.length ? results.filter((r) => r.passed).length / results.length : 0;
     const ok = minPass >= 1 ? results.every((r) => r.passed) : passRate >= minPass;
     if (values.markdown) {
-      const failures = results.filter((r) => !r.passed).map((r) => ({ model: label.get(r.llmId) ?? r.llmId, test: `${name.get(r.testId)}${runs > 1 ? ` #${r.run}` : ""}`, reasons: r.reasons }));
-      await writeFile(values.markdown, scorecardMarkdown({ workspace: workspace.name, summary, label, failures, baseline, ok }));
+      const failures = results.filter((r) => !r.passed).map((r) => ({ model: label.get(r.llmId) ?? r.llmId, test: `${name.get(r.testId)}${runs > 1 ? ` #${r.run}` : ""}`, reasons: r.reasons, ...(r.path?.length ? { path: r.path } : {}) }));
+      const paths = results.filter((r) => r.path?.length).map((r) => ({ model: label.get(r.llmId) ?? r.llmId, test: `${name.get(r.testId)}${runs > 1 ? ` #${r.run}` : ""}`, path: r.path!, passed: r.passed }));
+      await writeFile(values.markdown, scorecardMarkdown({ workspace: workspace.name, summary, label, failures, paths, baseline, ok }));
     }
     if (values.json) {
       console.log(JSON.stringify({ workspace: workspace.id, toolMode, runs, passRate, summary, results }, null, 2));
@@ -436,6 +463,7 @@ async function main(): Promise<void> {
       proxy: { type: "string" },
       // moka test
       models: { type: "string", short: "m" },
+      agents: { type: "string", short: "a" },
       workspace: { type: "string", short: "w" },
       runs: { type: "string" },
       tools: { type: "string" },

@@ -1,0 +1,22 @@
+data: {"type":"RUN_STARTED","threadId":"fx1","runId":"fx1-1","protocolVersion":"1.0"}
+
+data: {"type":"STEP_STARTED","rawEvent":{"attribution":{"adapter":"crewai","boundary":"flow_method","depth":0,"step_id":"e1b858b8326e4c43b358fa876f49c205","parent_step_id":null,"path":["review"],"qualified_name":"review","flow_name":"TripFlow","fingerprint":null},"crewai_event_type":"method_execution_started"},"stepName":"review"}
+
+data: {"type":"MESSAGES_SNAPSHOT","messages":[{"id":"u1","role":"user","content":"Plan a trip SFO to JFK on Dec 4"},{"id":"0f2a0c75-e455-4283-8be3-96710ada4285","role":"assistant","content":"Here's the plan: Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown."}]}
+
+data: {"type":"STATE_SNAPSHOT","snapshot":{"id":"fx1","messages":[{"id":"u1","role":"user","content":"Plan a trip SFO to JFK on Dec 4"},{"id":"0f2a0c75-e455-4283-8be3-96710ada4285","role":"assistant","content":"Here's the plan: Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown."}],"copilotkit":{"actions":[]},"context":[],"request":"Plan a trip SFO to JFK on Dec 4","plan":"Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown.","status":"awaiting approval"}}
+
+data: {"type":"STEP_FINISHED","rawEvent":{"attribution":{"adapter":"crewai","boundary":"flow_method","depth":0,"step_id":"e1b858b8326e4c43b358fa876f49c205","parent_step_id":null,"path":["review"],"qualified_name":"review","flow_name":"TripFlow","fingerprint":null},"crewai_event_type":"method_execution_finished"},"stepName":"review"}
+
+data: {"type":"STEP_STARTED","rawEvent":{"attribution":{"adapter":"crewai","boundary":"flow_method","depth":0,"step_id":"b46214699e9242229b696ceafbe93bbf","parent_step_id":null,"path":["book"],"qualified_name":"book","flow_name":"TripFlow","fingerprint":null},"crewai_event_type":"method_execution_started"},"stepName":"book"}
+
+data: {"type":"STATE_SNAPSHOT","snapshot":{"id":"fx1","messages":[{"id":"u1","role":"user","content":"Plan a trip SFO to JFK on Dec 4"},{"id":"0f2a0c75-e455-4283-8be3-96710ada4285","role":"assistant","content":"Here's the plan: Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown."},{"id":"ae7ad9a7-8f8c-4754-8570-37acef3c4b81","role":"assistant","content":"Booked B6 416. Confirmation MKA7Q2."}],"copilotkit":{"actions":[]},"context":[],"request":"Plan a trip SFO to JFK on Dec 4","plan":"Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown.","status":"booked"}}
+
+data: {"type":"MESSAGES_SNAPSHOT","messages":[{"id":"u1","role":"user","content":"Plan a trip SFO to JFK on Dec 4"},{"id":"0f2a0c75-e455-4283-8be3-96710ada4285","role":"assistant","content":"Here's the plan: Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown."},{"id":"ae7ad9a7-8f8c-4754-8570-37acef3c4b81","role":"assistant","content":"Booked B6 416. Confirmation MKA7Q2."}]}
+
+data: {"type":"STEP_FINISHED","rawEvent":{"attribution":{"adapter":"crewai","boundary":"flow_method","depth":0,"step_id":"b46214699e9242229b696ceafbe93bbf","parent_step_id":null,"path":["book"],"qualified_name":"book","flow_name":"TripFlow","fingerprint":null},"crewai_event_type":"method_execution_finished"},"stepName":"book"}
+
+data: {"type":"STATE_SNAPSHOT","snapshot":{"id":"fx1","messages":[{"id":"u1","role":"user","content":"Plan a trip SFO to JFK on Dec 4"},{"id":"0f2a0c75-e455-4283-8be3-96710ada4285","role":"assistant","content":"Here's the plan: Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown."},{"id":"ae7ad9a7-8f8c-4754-8570-37acef3c4b81","role":"assistant","content":"Booked B6 416. Confirmation MKA7Q2."}],"copilotkit":{"actions":[]},"context":[],"request":"Plan a trip SFO to JFK on Dec 4","plan":"Fly B6 416 SFO→JFK on Dec 4 at 09:30 for $259, then a taxi to Midtown.","status":"booked"}}
+
+data: {"type":"RUN_FINISHED","threadId":"fx1","runId":"fx1-1"}
+

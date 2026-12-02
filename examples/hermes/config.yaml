@@ -1,0 +1,10 @@
+# Hermes config for this example (copy to ~/.hermes/config.yaml, or set HERMES_HOME to this folder).
+# Uses the scripted model; point `model` at your real provider instead (`hermes model`).
+model:
+  provider: custom
+  base_url: http://127.0.0.1:4720/v1
+  default: scripted
+  api_key: none
+# The API server leaves out the clarify tool by default; add it so Hermes can ask you questions in Moka.
+platform_toolsets:
+  api_server: [hermes-api-server, clarify]

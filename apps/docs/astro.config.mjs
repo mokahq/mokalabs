@@ -63,7 +63,8 @@ export default defineConfig({
           label: "Guides",
           items: [
             { label: "Models & providers", slug: "guides/models" },
-            { label: "Remote agents (A2A & AG-UI)", slug: "guides/agents" },
+            { label: "Agents (LangGraph, CrewAI, Hermes)", slug: "guides/agents", badge: { text: "New", variant: "tip" } },
+            { label: "Traces (OpenTelemetry)", slug: "guides/traces", badge: { text: "New", variant: "tip" } },
             { label: "Chat, files & replay", slug: "guides/chat", badge: { text: "New", variant: "tip" } },
             { label: "Web search", slug: "guides/web-search", badge: { text: "New", variant: "tip" } },
             { label: "Speech to text", slug: "guides/speech-to-text", badge: { text: "New", variant: "tip" } },
@@ -74,7 +75,7 @@ export default defineConfig({
             { label: "Workspaces & demos", slug: "guides/workspaces" },
             { label: "Inspector", slug: "guides/inspector" },
             { label: "Proxy for your AI editor", slug: "guides/proxy", badge: { text: "New", variant: "tip" } },
-            { label: "Tool tests", slug: "guides/tests" },
+            { label: "Tool & agent tests", slug: "guides/tests" },
             { label: "Improve tool wording", slug: "guides/improve" },
             { label: "Record, replay & faults", slug: "guides/record-replay" },
             { label: "Time-travel", slug: "guides/time-travel", badge: { text: "New", variant: "tip" } },

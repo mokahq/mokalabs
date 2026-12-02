@@ -1,5 +1,9 @@
 import {
   agentSchema,
+  canSteer,
+  decodeOtlp,
+  detectAgent,
+  steerAgentRun,
   catalogConfigSchema,
   discoverSkills,
   errorMessage,
@@ -208,6 +212,13 @@ export function createApp(options: ServerOptions): Hono {
     return c.json(await engine.testLlm(parsed.data));
   });
 
+  app.post("/api/llm/context-window", async (c) => {
+    const { profile } = await body(c);
+    const parsed = safeParse<any>(llmProfileSchema, profile);
+    if (parsed.error) return badRequest(c, parsed.error);
+    return c.json({ contextWindow: (await engine.detectContextWindow(parsed.data)) ?? null });
+  });
+
   app.post("/api/llm/models", async (c) => {
     const { profile } = await body(c);
     const parsed = safeParse<any>(llmProfileSchema, { model: "-", ...profile });
@@ -225,6 +236,55 @@ export function createApp(options: ServerOptions): Hono {
     const parsed = safeParse<any>(agentSchema, agent);
     if (parsed.error) return badRequest(c, parsed.error);
     return c.json(await engine.testAgent(parsed.data));
+  });
+
+  // An agent's graph, checkpoints and state (Graph and State tabs, time-travel).
+  const agentCall = async (c: any, run: () => Promise<unknown>) => {
+    try {
+      return c.json(await run());
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 502);
+    }
+  };
+  app.get("/api/agents/:id/graph", (c) => agentCall(c, () => engine.agentGraph(c.req.param("id"), c.req.query("assistantId") || undefined)));
+  app.get("/api/agents/:id/history", (c) => agentCall(c, () => engine.agentHistory(c.req.param("id"), c.req.query("threadId") ?? "")));
+  app.post("/api/agents/:id/state", async (c) => {
+    const { threadId, values, asNode, checkpointId } = await body<{ threadId: string; values: unknown; asNode?: string; checkpointId?: string }>(c);
+    if (!threadId) return badRequest(c, "threadId is required");
+    return agentCall(c, () => engine.updateAgentState(c.req.param("id"), threadId, { values, ...(asNode ? { as_node: asNode } : {}), ...(checkpointId ? { checkpoint_id: checkpointId } : {}) }));
+  });
+
+  // OpenTelemetry traces (OTLP/HTTP, JSON or protobuf). Agents export to OTEL_EXPORTER_OTLP_ENDPOINT=<moka>/api/otlp.
+  app.post("/api/otlp/v1/traces", async (c) => {
+    const type = c.req.header("content-type") ?? "";
+    try {
+      const spans = decodeOtlp(new Uint8Array(await c.req.arrayBuffer()), type, c.req.header("content-encoding") ?? "");
+      engine.traces.ingest(spans);
+    } catch (error) {
+      return c.json({ error: `Couldn't read the trace: ${errorMessage(error)}` }, 400);
+    }
+    // ExportTraceServiceResponse: empty, in the request's encoding.
+    if (/json/i.test(type)) return c.json({});
+    return c.body(new Uint8Array(), 200, { "content-type": "application/x-protobuf" });
+  });
+
+  // Paste a URL: what kind of agent is it?
+  app.post("/api/agents/detect", async (c) => {
+    const { url, headers } = await body<{ url: string; headers?: Record<string, string> }>(c);
+    if (!url?.trim()) return badRequest(c, "url is required");
+    try {
+      return c.json(await detectAgent(url, headers ? { headers } : {}));
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 422);
+    }
+  });
+
+  // Send a message into an agent run that's still going (Hermes).
+  app.post("/api/agents/steer", async (c) => {
+    const { runId, text } = await body<{ runId: string; text: string }>(c);
+    if (!runId || !text?.trim()) return badRequest(c, "runId and text are required");
+    if (!canSteer(runId)) return c.json({ error: "This run can't be steered (it ended, or the agent doesn't support it)" }, 409);
+    return c.json({ ok: await steerAgentRun(runId, text.trim()) });
   });
 
   // --- MCP ------------------------------------------------------------------
@@ -390,7 +450,7 @@ export function createApp(options: ServerOptions): Hono {
 
   // --- Chat -----------------------------------------------------------------
   app.post("/api/chat", async (c) => {
-    const req = await body<{ messages: any[]; workspaceId?: string; llmId?: string; agentId?: string; forkOf?: ForkInfo; webSearch?: boolean }>(c);
+    const req = await body<{ messages: any[]; workspaceId?: string; llmId?: string; agentId?: string; forkOf?: ForkInfo; webSearch?: boolean; agentCheckpoint?: string; answers?: unknown[] }>(c);
     if (!Array.isArray(req.messages)) return badRequest(c, "messages must be an array");
     c.header("Content-Type", "application/x-ndjson; charset=utf-8");
     c.header("Cache-Control", "no-cache, no-transform");
@@ -407,6 +467,8 @@ export function createApp(options: ServerOptions): Hono {
         agentId: req.agentId,
         ...(req.forkOf ? { forkOf: req.forkOf } : {}),
         ...(req.webSearch === true ? { webSearch: true } : {}),
+        ...(typeof req.agentCheckpoint === "string" && req.agentCheckpoint ? { agentCheckpoint: req.agentCheckpoint } : {}),
+        ...(Array.isArray(req.answers) ? { answers: req.answers } : {}),
         signal: controller.signal,
       })) {
         if (s.aborted) break;

@@ -1,0 +1,65 @@
+---
+title: Traces (OpenTelemetry)
+description: Send any agent's OpenTelemetry traces to Moka and see its model calls, prompts, tokens, tool calls and steps in the inspector.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Agents built with LangGraph, CrewAI, the OpenAI Agents SDK, Pydantic AI, ADK, smolagents, Agno and others can export **OpenTelemetry** traces. Point them at Moka and their runs appear in the inspector:
+
+- **model calls**, with the messages sent and the reply (the same [model step view](/guides/inspector/#model-steps) as Moka's own), and tokens;
+- **tool calls**, with arguments, results and errors;
+- **agent and workflow steps**, nested as they ran, with their durations.
+
+It works for runs you chat with in Moka (their spans land under the chat turn) and for runs that never went through Moka: a scheduled crew, a CLI agent, a test suite.
+
+## Send traces to Moka
+
+Moka accepts OTLP/HTTP on its own port, JSON or protobuf. Set the exporter's endpoint and Moka's access token (both are shown, ready to copy, in **Settings → Agents**):
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000/api/otlp
+export OTEL_EXPORTER_OTLP_HEADERS=x-moka-token=<the token in Moka's URL>
+```
+
+Then instrument the agent. With [OpenInference](https://github.com/Arize-ai/openinference), for example:
+
+```sh
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http openinference-instrumentation-crewai
+```
+
+```python
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from openinference.instrumentation.crewai import CrewAIInstrumentor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))  # reads the OTEL_* variables
+trace.set_tracer_provider(provider)
+CrewAIInstrumentor().instrument()
+```
+
+Use `openinference-instrumentation-langchain` for LangGraph, `-openai-agents` for the OpenAI Agents SDK, `-pydantic-ai`, `-google-adk`, `-smolagents`, `-agno`… OpenLLMetry and other instrumentations that follow the OpenTelemetry GenAI conventions work too.
+
+## What Moka reads
+
+| | OpenTelemetry GenAI | OpenInference |
+|---|---|---|
+| Model call | `gen_ai.operation.name` = `chat`, `generate_content`, `text_completion` | `openinference.span.kind` = `LLM` |
+| Tool call | `execute_tool` | `TOOL` |
+| Agent, workflow | `invoke_agent`, `create_agent`, `invoke_workflow` | `AGENT` |
+| Messages | `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions` | `llm.input_messages.N.message.*`, `llm.output_messages.N.message.*` |
+| Tokens | `gen_ai.usage.input_tokens` / `output_tokens` | `llm.token_count.prompt` / `completion` / `total` |
+| Tools | `gen_ai.tool.name`, `gen_ai.tool.call.arguments` / `.result` | `tool.name`, `input.value` / `output.value` |
+
+Other spans show as steps. A span with an error status is marked as failed, with its message.
+
+## Tied to the chat
+
+Moka sends a W3C `traceparent` header with every request to an agent. An instrumented agent puts its spans in that trace, so they appear under the chat turn that caused them: you see the agent's reply in the chat and, in the inspector, the prompts and tokens of every model call it made to write it.
+
+<Aside>
+Exporters often send a span as soon as it ends, so children arrive before their parent. Moka holds a child for up to 2 seconds until its parent arrives, then nests it; a parent that never comes (dropped, or in another service) leaves its children at the top.
+</Aside>

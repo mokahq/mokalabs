@@ -351,7 +351,7 @@ function SkillForm({ initial, loaded }: { initial: SkillConfig; loaded?: LoadedS
             </label>
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
             {initial.path !== undefined ? (
               <Field label="Path" className="sm:col-span-2">
                 <Input mono value={draft.path ?? ""} onChange={(e) => setDraft({ ...draft, path: e.target.value })} />

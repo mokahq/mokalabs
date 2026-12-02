@@ -65,7 +65,8 @@ It exits with code 1 if any run fails, so it can gate a pull request. Models are
 
 | Option | |
 |---|---|
-| `-m, --models <a,b>` | Model ids, names or model names (default: the workspace's model) |
+| `-m, --models <a,b>` | Model ids, names or model names (default: the workspace's model, or its agent) |
+| `-a, --agents <a,b>` | Agent ids or names to test as well (`agent:<id>` also works in `--models`) |
 | `-w, --workspace <id>` | Workspace (default: the active one) |
 | `--runs <n>` | Runs per test and model, 1–20 (default 1) |
 | `--tools <mode>` | `read-only` (default), `run` or `none` |
@@ -125,6 +126,31 @@ For the `vs baseline` column, save a run from your main branch and commit it: `m
 <Aside type="tip">Keep model API keys in `env:` references in `moka.json` (`"apiKey": "env:OPENAI_API_KEY"`), so the file is safe to commit. To test without your server's backend or credentials, [record its traffic](/guides/record-replay/) once and point the CI config at the replay (`"command": "moka:mock"`).</Aside>
 
 When tests fail on wording, [Improve](/guides/improve/) can propose and verify better descriptions.
+
+## Agent tests
+
+Tests work on [agents](/guides/agents/) too: pick the agent next to the models (`agent:<id>`), or run `moka test --agents`. An agent test can have several turns, answer the agent's interrupts, and check where the run went, not just what it said:
+
+| Field | |
+|---|---|
+| `turns` | What to send after the first prompt, in order: a string is another user message, `{ "resume": … }` answers the interrupt the agent is waiting on (`"yes"`, or an object for a form) |
+| `expectSteps` | Steps (graph nodes, flow methods, crew agents, subagents, nested ones included) the run must go through, in this order (others may come between) |
+| `forbidSteps` | Steps it must not reach |
+| `expectInterrupts` | How many times the agent must stop to ask |
+| `expectState` | Values the agent's final state must have, by dotted path: `{ "booking.status": "confirmed" }` |
+
+```json title="moka.json"
+"tests": [
+  { "id": "book", "name": "Books after approval", "prompt": "Book the best flight SFO to JFK on Dec 4",
+    "turns": [{ "resume": "yes" }],
+    "expectSteps": ["agent", "tools", "review", "book"], "forbidSteps": ["decline"],
+    "expectInterrupts": 1, "expectState": { "booking.status": "confirmed" } },
+  { "id": "decline", "name": "Doesn't book when you say no", "prompt": "Book the best flight SFO to JFK on Dec 4",
+    "turns": [{ "resume": "no" }], "forbidSteps": ["book"] }
+]
+```
+
+Each result shows the path the agent took, with repeats counted (`agent → tools → agent → review ×2 → book`), in the app, in the terminal and in the scorecard. `expectTools`, `forbidTools`, `expectArgs` and `answerIncludes` work as for models, on the agent's own tool calls. Approvals the agent asks for (Hermes, LangChain's human-in-the-loop) take `{ "resume": true }` or `false`; a Hermes clarifying question takes `{ "resume": { "answer": "Tokyo" } }`.
 
 ## In `moka.json`
 

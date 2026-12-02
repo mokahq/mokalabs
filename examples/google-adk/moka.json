@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "agents": [
+    { "id": "adk-a2a", "name": "Travel agent (A2A)", "protocol": "a2a", "url": "http://127.0.0.1:8001/.well-known/agent-card.json" },
+    { "id": "adk-agui", "name": "Travel agent (AG-UI)", "protocol": "ag-ui", "url": "http://127.0.0.1:8000/agui" }
+  ],
+  "workspaces": [
+    {
+      "id": "a2a",
+      "name": "ADK over A2A",
+      "agentId": "adk-a2a",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Book me a flight SFO to JFK", "Find me a hotel in New York"],
+      "tests": [
+        { "id": "book", "name": "Books after you confirm", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": true }], "expectTools": ["search_flights", "book_flight"], "expectInterrupts": 1, "answerIncludes": ["MKA7Q2"] },
+        { "id": "deny", "name": "Doesn't book when you say no", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": false }], "answerIncludes": ["didn't book"] },
+        { "id": "hotel", "name": "Hands hotels to the hotel agent", "prompt": "Find me a hotel in New York", "expectSteps": ["travel_agent", "hotel_agent"], "expectTools": ["transfer_to_agent", "find_hotels"] }
+      ]
+    },
+    {
+      "id": "agui",
+      "name": "ADK over AG-UI",
+      "agentId": "adk-agui",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Book me a flight SFO to JFK", "Find me a hotel in New York"],
+      "tests": [
+        { "id": "book", "name": "Books after you confirm", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": true }], "expectTools": ["search_flights", "book_flight"], "expectInterrupts": 1, "answerIncludes": ["MKA7Q2"] },
+        { "id": "deny", "name": "Doesn't book when you say no", "prompt": "Book me a flight SFO to JFK", "turns": [{ "resume": false }], "answerIncludes": ["didn't book"] },
+        { "id": "hotel", "name": "Hands hotels to the hotel agent", "prompt": "Find me a hotel in New York", "expectSteps": ["hotel_agent"], "expectTools": ["transfer_to_agent", "find_hotels"] }
+      ]
+    }
+  ]
+}

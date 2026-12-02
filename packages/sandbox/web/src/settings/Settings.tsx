@@ -1,7 +1,7 @@
-import { Boxes, Braces, Cpu, LayoutTemplate, Layers, Plug, Sparkles, Workflow, X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { Boxes, Braces, ChevronLeft, Cpu, LayoutTemplate, Layers, Plug, Sparkles, Workflow, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { IconButton, cn } from "../components/ui";
+import { IconButton, cn, useIsPhone } from "../components/ui";
 import { useStore, type SettingsTab } from "../store";
 import { AgentSettings } from "./AgentSettings";
 import { ConfigSettings } from "./ConfigSettings";
@@ -13,7 +13,7 @@ import { WorkspaceSettings } from "./WorkspaceSettings";
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: ReactNode; blurb: string }> = [
   { id: "models", label: "Models", icon: <Cpu className="h-4 w-4" />, blurb: "LLM providers and credentials" },
-  { id: "agents", label: "Agents", icon: <Workflow className="h-4 w-4" />, blurb: "Remote agents over A2A and AG-UI" },
+  { id: "agents", label: "Agents", icon: <Workflow className="h-4 w-4" />, blurb: "LangGraph, CrewAI, Hermes, ADK, Mastra… over their APIs, AG-UI or A2A" },
   { id: "mcp", label: "MCP servers", icon: <Plug className="h-4 w-4" />, blurb: "Tools, resources and prompts" },
   { id: "skills", label: "Skills", icon: <Sparkles className="h-4 w-4" />, blurb: "SKILL.md instructions" },
   { id: "genui", label: "Generative UI", icon: <LayoutTemplate className="h-4 w-4" />, blurb: "A2UI catalogs, playground and the render tool" },
@@ -47,9 +47,9 @@ export function Settings() {
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6">
+    <div className="fixed inset-0 z-40 flex items-center justify-center sm:p-6">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => set({ settingsOpen: false })} />
-      <div className="animate-in relative flex h-full max-h-[860px] w-full max-w-6xl overflow-hidden rounded-2xl border border-line bg-panel shadow-soft">
+      <div className="animate-in relative flex h-full max-h-[860px] w-full max-w-6xl overflow-hidden border-line bg-panel shadow-soft sm:rounded-2xl sm:border">
         <nav className="hidden w-56 shrink-0 flex-col border-r border-line bg-panel-2/50 p-3 md:flex">
           <div className="mb-3 flex items-center gap-2 px-2 pt-1">
             <Boxes className="h-4 w-4 text-accent" />
@@ -72,8 +72,8 @@ export function Settings() {
           <div className="mt-auto px-2 text-[11px] leading-relaxed text-subtle">Changes are saved to your config file immediately.</div>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-            <div className="flex gap-1 md:hidden">
+          <div className="flex items-center gap-3 border-b border-line px-3 py-3 sm:px-5">
+            <div className="flex min-w-0 gap-1 overflow-x-auto md:hidden">
               {TABS.map((t) => (
                 <IconButton key={t.id} label={t.label} active={tab === t.id} onClick={() => set({ settingsTab: t.id })}>
                   {t.icon}
@@ -104,8 +104,26 @@ export function Settings() {
   );
 }
 
-/** Two-pane layout: item list on the left, editor on the right. */
+/** Two-pane layout: item list on the left, editor on the right. On a phone, one at a time. */
 export function MasterDetail({ list, detail }: { list: ReactNode; detail: ReactNode }) {
+  const phone = useIsPhone();
+  const [pane, setPane] = useState<"list" | "detail">("list");
+  if (phone) {
+    return pane === "list" ? (
+      // Picking an item (or adding one) opens its editor.
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto" onClickCapture={(e) => (e.target as HTMLElement).closest("button") && setTimeout(() => setPane("detail"), 0)}>
+        {list}
+      </div>
+    ) : (
+      <div className="flex h-full min-h-0 flex-col">
+        <button className="flex shrink-0 items-center gap-1 border-b border-line px-4 py-2.5 text-left text-[13px] text-muted hover:text-fg" onClick={() => setPane("list")}>
+          <ChevronLeft className="h-4 w-4" />
+          All
+        </button>
+        <div className="min-h-0 flex-1 overflow-y-auto">{detail}</div>
+      </div>
+    );
+  }
   return (
     <div className="flex h-full min-h-0">
       <div className="flex w-64 shrink-0 flex-col border-r border-line">{list}</div>

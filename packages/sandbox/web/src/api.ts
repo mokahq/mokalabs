@@ -25,6 +25,11 @@ function readToken(): string | null {
 
 let token = readToken();
 
+/** The access token this page was opened with (for showing setup lines, e.g. OTLP headers). */
+export function getToken(): string | null {
+  return token;
+}
+
 export function setToken(value: string) {
   token = value;
   try {
@@ -91,7 +96,7 @@ async function* ndjson<T>(res: Response): AsyncGenerator<T> {
 }
 
 export async function* streamChat(
-  body: { messages: unknown[]; workspaceId?: string; llmId?: string; agentId?: string; forkOf?: ForkMeta; webSearch?: boolean },
+  body: { messages: unknown[]; workspaceId?: string; llmId?: string; agentId?: string; forkOf?: ForkMeta; webSearch?: boolean; agentCheckpoint?: string },
   signal: AbortSignal,
 ): AsyncGenerator<ChatChunk> {
   const res = await fetch("/api/chat", {

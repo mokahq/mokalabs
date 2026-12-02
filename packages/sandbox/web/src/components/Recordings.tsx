@@ -61,7 +61,7 @@ export function Recordings() {
           <Button size="xs" variant="ghost" icon={<Play className="h-3 w-3" />} onClick={() => void replay(r.file, name(r.server))} title="Add as a server that answers from this recording">
             Replay
           </Button>
-          <IconButton label="Delete recording" className="h-6 w-6 opacity-0 group-hover:opacity-100" onClick={() => void api(`/api/recordings?file=${encodeURIComponent(r.file)}`, { method: "DELETE" }).then(load)}>
+          <IconButton label="Delete recording" className="touch-show h-6 w-6 opacity-0 group-hover:opacity-100" onClick={() => void api(`/api/recordings?file=${encodeURIComponent(r.file)}`, { method: "DELETE" }).then(load)}>
             <Trash2 className="h-3 w-3" />
           </IconButton>
         </div>

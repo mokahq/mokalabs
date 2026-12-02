@@ -14,6 +14,9 @@ export interface LlmProfile {
   stream?: boolean;
   temperature?: number;
   maxOutputTokens?: number;
+  /** Tokens the model reads and writes per request; detected when unset. */
+  contextWindow?: number;
+  timeoutMs?: number;
   providerOptions?: Record<string, unknown>;
   /** Show the model's reasoning: auto (default), off, or an effort level. */
   reasoning?: "auto" | "off" | "low" | "medium" | "high";
@@ -29,7 +32,7 @@ export interface ModelCapabilities {
   reasoning?: ReasoningControl;
 }
 
-export type AgentProtocol = "a2a" | "ag-ui";
+export type AgentProtocol = "a2a" | "ag-ui" | "langgraph" | "hermes" | "openai-agent";
 
 export interface AgentConfig {
   id: string;
@@ -37,7 +40,16 @@ export interface AgentConfig {
   protocol: AgentProtocol;
   url: string;
   headers?: Record<string, string>;
+  apiKey?: string;
   shareTools?: boolean;
+  /** LangGraph */
+  assistantId?: string;
+  config?: Record<string, unknown>;
+  inputKey?: string;
+  interruptBefore?: string[];
+  interruptAfter?: string[];
+  /** Hermes / OpenAI agent */
+  model?: string;
 }
 
 export interface McpServerConfig {
@@ -378,9 +390,13 @@ export interface Usage {
 
 export type ChatChunk =
   | { type: "start"; runId: string; model: string; profileId: string; tools: number }
-  | { type: "text"; text: string }
-  | { type: "reasoning"; text: string }
-  | { type: "tool-call"; id: string; name: string; tool: string; source: string; serverId?: string; input: unknown; duplicateOf?: string; lineage?: ToolLineage }
+  | { type: "text"; text: string; stepId?: string }
+  | { type: "reasoning"; text: string; stepId?: string }
+  | { type: "tool-call"; id: string; name: string; tool: string; source: string; serverId?: string; input: unknown; duplicateOf?: string; lineage?: ToolLineage; stepId?: string }
+  | { type: "agent-step"; phase: "start" | "end"; id: string; parentId?: string; name: string; kind: AgentStepKind; path?: string[]; durationMs?: number; error?: string }
+  | { type: "interrupt"; id: string; title: string; value: unknown; status: "answered" | "cancelled" | "pending"; answer?: unknown; stepId?: string; kind?: "steer" }
+  | { type: "agent-state"; values: unknown; stepId?: string; full?: boolean }
+  | { type: "checkpoint"; id: string; parentId?: string; step?: number; next?: string[] }
   | {
       type: "tool-result";
       id: string;
@@ -416,11 +432,30 @@ export interface Attachment {
   serverId?: string;
 }
 
+/** A remote agent's step: a graph node, a crew agent or task, a subagent. */
+export type AgentStepKind = "node" | "agent" | "task" | "flow" | "subagent" | "step";
+
+export interface AgentStepRef {
+  id: string;
+  name: string;
+  kind: AgentStepKind;
+  path?: string[];
+}
+
+export interface AgentStepRecord extends AgentStepRef {
+  parentId?: string;
+  durationMs?: number;
+  error?: string;
+}
+
 export type Part =
-  | { type: "text"; text: string; edited?: boolean }
+  /** `step`: the agent step that wrote it (remote agents). */
+  | { type: "text"; text: string; edited?: boolean; step?: AgentStepRef }
+  /** A remote agent paused for the user, and what they answered. */
+  | { type: "interrupt"; id: string; title: string; value: unknown; status: "answered" | "cancelled" | "pending"; answer?: unknown; step?: AgentStepRef; kind?: "steer" }
   | { type: "attachment"; attachment: Omit<Attachment, "text"> & { text?: undefined } }
   /** `ms`: how long the model thought, once it moved on. */
-  | { type: "reasoning"; text: string; ms?: number }
+  | { type: "reasoning"; text: string; ms?: number; step?: AgentStepRef }
   | {
       type: "tool";
       id: string;
@@ -446,6 +481,7 @@ export type Part =
       raw?: RawToolResult;
       /** Time-travel: this result or these arguments were changed by hand in a fork. */
       edited?: "result" | "arguments";
+      step?: AgentStepRef;
     };
 
 /** Time-travel: where a fork branches off a turn, and what was changed there. */
@@ -505,13 +541,19 @@ export interface UiMessage {
     error?: string;
     firstTokenMs?: number;
     /** User messages produced by a UI (A2UI button, MCP App ui/message). */
-    via?: "a2ui" | "mcp-app";
+    via?: "a2ui" | "mcp-app" | "checkpoint";
     /** When a user message was sent (ms since epoch). */
     sentAt?: number;
     /** Time-travel: the first parts, up to here, are shared with the branch this one was forked from. */
     inherited?: number;
     /** The prompt didn't fit in the model's context window. */
     errorKind?: "context-overflow";
+    /** Remote agents: every step of the run, in order. */
+    agentSteps?: AgentStepRecord[];
+    /** Remote agents: the agent's state after each step (latest last). */
+    agentStates?: Array<{ stepId?: string; values: unknown; full?: boolean }>;
+    /** LangGraph: the checkpoints this turn saved, to fork from. */
+    checkpoints?: Array<{ id: string; parentId?: string; step?: number; next?: string[] }>;
   };
   /** Time-travel: how this branch was forked. */
   fork?: ForkMeta;
@@ -558,10 +600,24 @@ export interface BudgetItem {
   hidden?: boolean;
 }
 
+export interface ContextWindow {
+  tokens: number;
+  source: "setting" | "lm-studio" | "ollama" | "openrouter" | "known";
+}
+
+export const CONTEXT_WINDOW_SOURCE: Record<ContextWindow["source"], string> = {
+  setting: "set on the model",
+  "lm-studio": "loaded in LM Studio",
+  ollama: "loaded in Ollama",
+  openrouter: "from OpenRouter",
+  known: "published by the provider",
+};
+
 export interface ContextBudget {
   total: number;
   items: BudgetItem[];
   notConnected: Array<{ id: string; name: string; status: string }>;
+  model?: { name: string; model: string; contextWindow?: ContextWindow; maxOutputTokens?: number };
 }
 
 /** The MCP security check (see security.ts in core). */
@@ -598,6 +654,12 @@ export interface ToolTest {
   forbidTools?: string[];
   expectArgs?: Record<string, Record<string, unknown>>;
   answerIncludes?: string[];
+  /** What follows the prompt: more messages, and `{ resume }` answers to the agent's interrupts. */
+  turns?: Array<string | { resume: unknown }>;
+  expectSteps?: string[];
+  forbidSteps?: string[];
+  expectInterrupts?: number;
+  expectState?: Record<string, unknown>;
 }
 
 export interface TestResult {
@@ -612,6 +674,9 @@ export interface TestResult {
   usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
   error?: string;
   runId: string;
+  /** Agents: the steps the run went through. */
+  path?: string[];
+  interrupts?: number;
 }
 
 /* ------------------------------------------------------------ Improve */

@@ -38,7 +38,8 @@ export function TestsView() {
   const events = useStore((s) => s.events);
   const tests = workspace.tests ?? [];
 
-  const [models, setModels] = useState<string[]>(() => [workspace.llmId ?? config.llms[0]?.id].filter((m): m is string => !!m));
+  // Models, and agents as `agent:<id>`.
+  const [models, setModels] = useState<string[]>(() => (workspace.agentId ? [`agent:${workspace.agentId}`] : [workspace.llmId ?? config.llms[0]?.id].filter((m): m is string => !!m)));
   const [runs, setRuns] = useState(1);
   const [mode, setMode] = useState<ToolMode>("read-only");
   const results = useStore((s) => s.testResults);
@@ -55,8 +56,8 @@ export function TestsView() {
       [...new Set(workspace.mcpServerIds.flatMap((id) => (mcp[id]?.status === "connected" ? mcp[id]!.tools.map((t) => t.name) : [])))].sort(),
     [workspace.mcpServerIds, mcp],
   );
-  const llmName = (id: string) => config.llms.find((l) => l.id === id)?.name ?? id;
-  const llmModel = (id: string) => config.llms.find((l) => l.id === id)?.model ?? "";
+  const llmName = (id: string) => (id.startsWith("agent:") ? (config.agents.find((a) => a.id === id.slice(6))?.name ?? id) : (config.llms.find((l) => l.id === id)?.name ?? id));
+  const llmModel = (id: string) => (id.startsWith("agent:") ? "agent" : (config.llms.find((l) => l.id === id)?.model ?? ""));
 
   const saveTests = async (next: ToolTest[]) =>
     saveConfig({ ...config, workspaces: config.workspaces.map((w) => (w.id === workspace.id ? { ...w, tests: next.length ? next : undefined } : w)) });
@@ -175,6 +176,20 @@ export function TestsView() {
             </button>
           );
         })}
+        {config.agents.map((a) => {
+          const id = `agent:${a.id}`;
+          const on = models.includes(id);
+          return (
+            <button
+              key={id}
+              onClick={() => setModels(on ? models.filter((m) => m !== id) : [...models, id])}
+              className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5", on ? "border-violet/50 bg-violet/10 text-violet" : "border-line text-muted hover:text-fg")}
+            >
+              {on && <Check className="h-3 w-3" />}
+              {a.name} <span className="text-subtle">agent</span>
+            </button>
+          );
+        })}
         {running && (
           <span className="ml-auto inline-flex items-center gap-2 text-muted">
             <Spinner className="text-accent" />
@@ -264,7 +279,7 @@ export function TestsView() {
                         </td>
                       );
                     })}
-                    <td className="px-2 text-right whitespace-nowrap opacity-0 group-hover:opacity-100">
+                    <td className="touch-show px-2 text-right whitespace-nowrap opacity-0 group-hover:opacity-100">
                       <IconButton label="Run this test" className="h-7 w-7" disabled={!!running} onClick={() => void run([t.id])}>
                         <Play className="h-3.5 w-3.5" />
                       </IconButton>
@@ -359,6 +374,12 @@ export function TestsView() {
                       {reason}
                     </p>
                   ))}
+                  {r.path?.length ? (
+                    <p className="font-mono text-[11.5px] text-violet">
+                      {r.path.join(" → ")}
+                      {r.interrupts ? <span className="text-subtle"> · asked {r.interrupts}×</span> : null}
+                    </p>
+                  ) : null}
                   {r.calls.length > 0 ? (
                     r.calls.map((c, i) => (
                       <div key={i}>

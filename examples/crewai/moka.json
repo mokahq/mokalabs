@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "agents": [
+    { "id": "flow", "name": "Trip flow", "protocol": "ag-ui", "url": "http://127.0.0.1:8000/flow" },
+    { "id": "crew", "name": "Trip crew", "protocol": "ag-ui", "url": "http://127.0.0.1:8000/chat" }
+  ],
+  "workspaces": [
+    {
+      "id": "flow",
+      "name": "CrewAI flow",
+      "agentId": "flow",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Plan a trip SFO to JFK on Dec 4"],
+      "tests": [
+        { "id": "book", "name": "Books after approval", "prompt": "Plan a trip SFO to JFK on Dec 4", "turns": [{ "resume": "approved" }], "expectTools": ["search_flights"], "expectSteps": ["plan_trip", "Flight researcher", "Trip writer", "review", "book"], "expectInterrupts": 1, "expectState": { "status": "booked" }, "answerIncludes": ["MKA7Q2"] },
+        { "id": "decline", "name": "Doesn't book when you say no", "prompt": "Plan a trip SFO to JFK on Dec 4", "turns": [{ "resume": "rejected" }], "forbidSteps": ["book"], "expectState": { "status": "cancelled" } }
+      ]
+    },
+    {
+      "id": "crew",
+      "name": "CrewAI crew chat",
+      "agentId": "crew",
+      "mcpServerIds": [],
+      "skillIds": [],
+      "starterPrompts": ["Plan a trip SFO to JFK on Dec 4"],
+      "tests": [
+        { "id": "chat", "name": "Runs the crew from the chat", "prompt": "Plan a trip SFO to JFK on Dec 4", "expectTools": ["TripCrew", "search_flights"], "expectSteps": ["TripCrew", "Flight researcher", "Trip writer"], "answerIncludes": ["B6 416"] }
+      ]
+    }
+  ]
+}

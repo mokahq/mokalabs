@@ -83,7 +83,7 @@ function Artifact({ kind, code, lang, className, id }: { kind: "html" | "svg" | 
 
   return (
     <div className="group relative rounded-xl border border-line bg-panel p-3">
-      <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="touch-show absolute top-1.5 right-1.5 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         <IconButton label="Show code" className="h-6 w-6" onClick={() => setShowCode(true)}>
           <Code2 className="h-3 w-3" />
         </IconButton>

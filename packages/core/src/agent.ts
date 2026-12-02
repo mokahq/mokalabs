@@ -1,4 +1,5 @@
-import { explainContextOverflow, isContextOverflow, loadedContextLength, type PromptSize } from "./context-overflow.js";
+import { explainContextOverflow, isContextOverflow, type PromptSize } from "./context-overflow.js";
+import { clearContextWindowCache, CONTEXT_WINDOW_SOURCE, contextFit, resolveContextWindow } from "./context-window.js";
 import { estimateTokens, toolTokens } from "./budget.js";
 import type { BreakpointDecision, BreakpointHit, Debugger } from "./breakpoints.js";
 import { dynamicTool, jsonSchema, NoSuchToolError, stepCountIs, streamText, type ModelMessage, type ToolSet } from "ai";
@@ -36,17 +37,30 @@ import {
 } from "./catalog.js";
 import { detectResultUi, toolUiResourceUri, toolVisibleToModel, type UiDescriptor } from "./ui.js";
 
+/** What a remote agent's step is: a graph node, a crew agent or task, a flow method, a subagent. */
+export type AgentStepKind = "node" | "agent" | "task" | "flow" | "subagent" | "step";
+
 /** Chunks streamed to UIs while a run is in progress. */
 export type ChatChunk =
   | { type: "start"; runId: string; model: string; profileId: string; tools: number }
-  | { type: "text"; text: string }
-  | { type: "reasoning"; text: string }
+  /** `stepId`: the agent step (graph node, crew agent, subagent) that produced it. */
+  | { type: "text"; text: string; stepId?: string }
+  | { type: "reasoning"; text: string; stepId?: string }
+  /** A remote agent's step started or ended: a graph node, a crew agent or task, a subagent. */
+  | { type: "agent-step"; phase: "start" | "end"; id: string; parentId?: string; name: string; kind: AgentStepKind; path?: string[]; durationMs?: number; error?: string }
+  /** A remote agent paused for the user (LangGraph interrupt, AG-UI interrupt, A2A input-required, Hermes approval) and what they answered. */
+  | { type: "interrupt"; id: string; title: string; value: unknown; status: "answered" | "cancelled" | "pending"; answer?: unknown; stepId?: string; kind?: "steer" }
+  /** A remote agent's state after a step (LangGraph values, AG-UI state). */
+  | { type: "agent-state"; values: unknown; stepId?: string; /** The whole state (an AG-UI snapshot), not just the step's update. */ full?: boolean }
+  /** A checkpoint the agent saved (LangGraph), to fork from. */
+  | { type: "checkpoint"; id: string; parentId?: string; step?: number; next?: string[] }
   | {
       type: "tool-call";
       id: string;
       name: string;
       tool: string;
       source: string;
+      stepId?: string;
       /** The MCP server that runs the tool (absent for skills and built-ins). */
       serverId?: string;
       input: unknown;
@@ -691,6 +705,28 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<ChatCh
       messages = [...(pending.existing ? messages.slice(0, -1) : messages), resultMessage];
     }
 
+    // Check that the prompt fits before sending it: a prompt too big fails, or (Ollama) is cut without a word.
+    const contextWindow = await resolveContextWindow(llm, options.env);
+    if (contextWindow) {
+      const size = promptSize(system, tools, bindings, messages);
+      const input = size.system + size.tools.reduce((n, t) => n + t.tokens, 0) + size.conversation;
+      const fit = contextFit(input, contextWindow.tokens, llm.maxOutputTokens);
+      if (fit === "over") {
+        const message = explainContextOverflow(llm, size, undefined, contextWindow);
+        bus.emit({ kind: "run.error", runId, level: "error", title: message, durationMs: Date.now() - started, data: { input, contextWindow } });
+        yield { type: "error", message, errorKind: "context-overflow" };
+        return;
+      }
+      if (fit === "tight")
+        bus.emit({
+          kind: "log",
+          runId,
+          level: "warn",
+          title: `The prompt (≈${input.toLocaleString("en-US")} tokens) leaves little room for the reply in ${llm.name}'s ${contextWindow.tokens.toLocaleString("en-US")}-token context window (${CONTEXT_WINDOW_SOURCE[contextWindow.source]})`,
+          data: { input, contextWindow, maxOutputTokens: llm.maxOutputTokens },
+        });
+    }
+
     const result = streamText({
       model: createModel(llm, options.env),
       system: system || undefined,
@@ -747,7 +783,11 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<ChatCh
     let message = signal?.aborted ? "Stopped" : stopper.signal.aborted ? "Stopped at a breakpoint" : watchdog.timedOut ? watchdog.message() : describeError(error);
     // A prompt too big for the model: say what took the room and how to make it fit.
     const overflow = !signal?.aborted && !stopper.signal.aborted && isContextOverflow(message);
-    if (overflow) message = explainContextOverflow(llm, promptSize(system, tools, bindings, options.messages), message, await loadedContextLength(llm));
+    if (overflow) {
+      // Ask again: the model may have been reloaded with another context since.
+      clearContextWindowCache();
+      message = explainContextOverflow(llm, promptSize(system, tools, bindings, options.messages), message, await resolveContextWindow(llm, options.env));
+    }
     bus.emit({ kind: "run.error", runId, level: "error", title: message, durationMs: Date.now() - started, data: serialiseError(error) });
     yield { type: "error", message, ...(overflow ? { errorKind: "context-overflow" as const } : {}) };
   } finally {

@@ -52,4 +52,53 @@ describe("prompt too big for the model's context", () => {
       lm.close();
     }
   }, 30_000);
+
+  it("doesn't send a prompt that's clearly bigger than the model's context window, and the budget shows the window", async () => {
+    let chats = 0;
+    const lm = createServer(async (req, res) => {
+      if (req.method === "GET" && req.url?.startsWith("/api/v0/models/")) {
+        res.setHeader("content-type", "application/json");
+        return void res.end(JSON.stringify({ id: "qwen3-8b", loaded_context_length: 2048 }));
+      }
+      for await (const _ of req) void _;
+      chats++;
+      res.statusCode = 500;
+      res.end();
+    });
+    await new Promise<void>((r) => lm.listen(0, "127.0.0.1", r));
+    const home = mkdtempSync(path.join(os.tmpdir(), "moka-ctx-"));
+    const configPath = path.join(home, "moka.json");
+    const baseURL = `http://127.0.0.1:${(lm.address() as AddressInfo).port}/v1`;
+    writeFileSync(configPath, JSON.stringify({
+      version: 1,
+      llms: [
+        { id: "small", name: "Small", provider: "openai-compatible", model: "tiny", baseURL, contextWindow: 600, maxOutputTokens: 256 },
+        { id: "lm", name: "LM Studio", provider: "openai-compatible", model: "qwen3-8b", baseURL },
+      ],
+      mcpServers: [{ id: "moka-demo", name: "Moka demo tools", transport: "stdio", command: "moka:demo", protocol: "2025" }],
+      workspaces: [
+        { id: "w", name: "W", llmId: "small", mcpServerIds: ["moka-demo"], skillIds: [] },
+        { id: "w2", name: "W2", llmId: "lm", mcpServerIds: [], skillIds: [] },
+      ],
+    }));
+    const sb = await startSandbox({ port: 0, configPath, token: false, env: { ...process.env, MOKA_HOME: home }, ui: false });
+    try {
+      const chunks = [];
+      for await (const c of sb.engine.chat({ messages: [{ role: "user", content: "hi" }] })) chunks.push(c);
+      const error = chunks.at(-1) as any;
+      expect(error).toMatchObject({ type: "error", errorKind: "context-overflow" });
+      expect(error.message).toMatch(/Its context window is set to 600 tokens/);
+      expect(error.message).toMatch(/Moka didn't send it: the prompt is about [\d,.k]+ tokens/);
+      expect(chats).toBe(0);
+
+      const budget = await sb.engine.contextBudget("w");
+      expect(budget.model).toEqual({ name: "Small", model: "tiny", contextWindow: { tokens: 600, source: "setting" }, maxOutputTokens: 256 });
+      expect((await sb.engine.contextBudget("w2")).model?.contextWindow).toEqual({ tokens: 2048, source: "lm-studio" });
+      // Settings' Detect asks the server, leaving the profile's own setting out.
+      expect(await sb.engine.detectContextWindow({ id: "x", name: "LM Studio", provider: "openai-compatible", model: "qwen3-8b", baseURL, contextWindow: 99 } as any)).toEqual({ tokens: 2048, source: "lm-studio" });
+    } finally {
+      await sb.close();
+      lm.close();
+    }
+  }, 30_000);
 });

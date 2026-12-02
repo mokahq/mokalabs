@@ -1,40 +1,4 @@
-import {
-  Check,
-  ChevronDown,
-  BookOpen,
-  Bug,
-  Cable,
-  Code2,
-  Command,
-  Cpu,
-  Download,
-  FlaskConical,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  Gauge,
-  GitCompareArrows,
-  Layers,
-  MessageSquare,
-  MessageSquarePlus,
-  Monitor,
-  Moon,
-  PanelLeft,
-  PanelRight,
-  Play,
-  Plug,
-  Plus,
-  Presentation,
-  Search,
-  Settings2,
-  Sparkles,
-  Star,
-  Sun,
-  Trash2,
-  Upload,
-  Workflow,
-  Wrench,
-} from "lucide-react";
+import { BookOpen, Bug, Cable, Check, ChevronDown, Code2, Command, Cpu, Download, FlaskConical, Folder, FolderOpen, FolderPlus, Gauge, GitCompareArrows, Layers, MessageSquare, MessageSquarePlus, Monitor, Moon, MoreHorizontal, PanelLeft, PanelRight, Play, Plug, Plus, Presentation, Search, Settings2, Sparkles, Star, Sun, Trash2, Upload, Workflow, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { languageOfFile } from "../highlight";
@@ -66,7 +30,8 @@ export function TopBar() {
   }, [branded, waiting]);
 
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-panel/80 px-3 backdrop-blur">
+    // Phones: two rows, the views on the second (scrolling sideways if they don't fit).
+    <header className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-2 border-b border-line bg-panel/80 px-3 pt-2 backdrop-blur md:h-12 md:flex-nowrap md:pt-0">
       {!presenter && (
         <IconButton label="Toggle sidebar (⌘B)" onClick={() => set({ sidebarOpen: !sidebarOpen })}>
           <PanelLeft className="h-4 w-4" />
@@ -75,25 +40,30 @@ export function TopBar() {
       {branded && (
         <div className="flex items-center gap-1.5 pr-1">
           <Moka mood="still" face className="h-7 w-8" />
-          <span className="text-[14px] font-semibold tracking-tight">moka</span>
+          <span className="hidden text-[14px] font-semibold tracking-tight sm:inline">moka</span>
         </div>
       )}
-      <WorkspaceSwitcher />
+      {/* Phones: workspaces are in the sidebar. */}
+      <div className="hidden sm:block">
+        <WorkspaceSwitcher />
+      </div>
       <ModelSwitcher />
       <span className="flex-1" />
-      <Tabs<View>
-        value={view}
-        onChange={(v) => set({ view: v })}
-        items={[
-          { value: "chat", label: <span className="hidden sm:inline">Chat</span>, icon: <MessageSquare className="h-3.5 w-3.5" /> },
-          { value: "compare", label: <span className="hidden sm:inline">Compare</span>, icon: <GitCompareArrows className="h-3.5 w-3.5" /> },
-          { value: "tools", label: <span className="hidden sm:inline">Tools</span>, icon: <Wrench className="h-3.5 w-3.5" /> },
-          { value: "tests", label: <span className="hidden sm:inline">Tests</span>, icon: <FlaskConical className="h-3.5 w-3.5" /> },
-          { value: "studio", label: <span className="hidden sm:inline">Studio</span>, icon: <Code2 className="h-3.5 w-3.5" /> },
-          { value: "proxy", label: <span className="hidden sm:inline">Proxy</span>, icon: <Cable className="h-3.5 w-3.5" /> },
-        ]}
-      />
-      <span className="flex-1" />
+      <div className="order-last -mx-3 flex w-[calc(100%+1.5rem)] overflow-x-auto px-3 py-2 md:order-none md:mx-0 md:w-auto md:overflow-visible md:p-0">
+        <Tabs<View>
+          value={view}
+          onChange={(v) => set({ view: v })}
+          items={[
+            { value: "chat", title: "Chat", label: <span className="md:hidden xl:inline">Chat</span>, icon: <MessageSquare className="h-3.5 w-3.5" /> },
+            { value: "compare", title: "Compare", label: <span className="md:hidden xl:inline">Compare</span>, icon: <GitCompareArrows className="h-3.5 w-3.5" /> },
+            { value: "tools", title: "Tools", label: <span className="md:hidden xl:inline">Tools</span>, icon: <Wrench className="h-3.5 w-3.5" /> },
+            { value: "tests", title: "Tests", label: <span className="md:hidden xl:inline">Tests</span>, icon: <FlaskConical className="h-3.5 w-3.5" /> },
+            { value: "studio", title: "Studio", label: <span className="md:hidden xl:inline">Studio</span>, icon: <Code2 className="h-3.5 w-3.5" /> },
+            { value: "proxy", title: "Proxy", label: <span className="md:hidden xl:inline">Proxy</span>, icon: <Cable className="h-3.5 w-3.5" /> },
+          ]}
+        />
+      </div>
+      <span className="hidden flex-1 md:block" />
       <button
         onClick={() => set({ paletteOpen: true })}
         title="Search & commands (⌘K)"
@@ -103,15 +73,38 @@ export function TopBar() {
         <span className="hidden 2xl:inline">Search & commands</span>
         <Kbd>⌘K</Kbd>
       </button>
-      <IconButton label="Export as code" onClick={() => set({ exportOpen: true })}>
-        <Code2 className="h-4 w-4" />
-      </IconButton>
-      <IconButton label="Presenter mode (⌘.)" active={presenter} onClick={() => set({ presenter: !presenter })}>
-        <Presentation className="h-4 w-4" />
-      </IconButton>
-      <IconButton label="Toggle theme" onClick={toggleTheme}>
-        {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </IconButton>
+      <span className="hidden xl:contents">
+        <IconButton label="Export as code" onClick={() => set({ exportOpen: true })}>
+          <Code2 className="h-4 w-4" />
+        </IconButton>
+        <IconButton label="Presenter mode (⌘.)" active={presenter} onClick={() => set({ presenter: !presenter })}>
+          <Presentation className="h-4 w-4" />
+        </IconButton>
+        <IconButton label="Toggle theme" onClick={toggleTheme}>
+          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </IconButton>
+      </span>
+      {/* Phones, tablets and small laptops: the rest in a menu. */}
+      <div className="xl:hidden">
+        <Dropdown
+          align="right"
+          width="w-56"
+          trigger={(open) => (
+            <IconButton label="More" active={open}>
+              <MoreHorizontal className="h-4 w-4" />
+            </IconButton>
+          )}
+        >
+          {(close) => (
+            <>
+              <MenuItem onClick={() => (close(), set({ paletteOpen: true }))}>Search & commands</MenuItem>
+              <MenuItem onClick={() => (close(), set({ exportOpen: true }))}>Export as code</MenuItem>
+              <MenuItem active={presenter} onClick={() => (close(), set({ presenter: !presenter }))}>Presenter mode</MenuItem>
+              <MenuItem onClick={() => (close(), toggleTheme())}>{theme === "dark" ? "Light theme" : "Dark theme"}</MenuItem>
+            </>
+          )}
+        </Dropdown>
+      </div>
       <IconButton label="Settings (⌘,)" onClick={() => openSettings()}>
         <Settings2 className="h-4 w-4" />
       </IconButton>
@@ -162,7 +155,7 @@ function MenuItem({ active, onClick, children, right }: { active?: boolean; onCl
 
 function Pill({ icon, children, open }: { icon: ReactNode; children: ReactNode; open: boolean }) {
   return (
-    <button className={cn("inline-flex h-8 max-w-56 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors hover:bg-panel-2", open && "bg-panel-2")}>
+    <button className={cn("inline-flex h-8 max-w-[34vw] items-center gap-1.5 sm:max-w-56 rounded-lg px-2 text-[13px] transition-colors hover:bg-panel-2", open && "bg-panel-2")}>
       <span className="text-muted">{icon}</span>
       <span className="truncate font-medium">{children}</span>
       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-subtle" />
@@ -481,7 +474,7 @@ function WorkspaceGroup({ id, name, chats, current, active }: { id: string; name
           <span className="truncate font-medium">{name}</span>
           {!open && chats.length > 0 && <span className="text-[10.5px] text-subtle">{chats.length}</span>}
         </button>
-        <button className="text-subtle opacity-0 group-hover/workspace:opacity-100 hover:text-fg focus:opacity-100" title={`New chat in ${name}`} aria-label={`New chat in ${name}`} onClick={newChat}>
+        <button className="touch-show text-subtle opacity-0 group-hover/workspace:opacity-100 hover:text-fg focus:opacity-100" title={`New chat in ${name}`} aria-label={`New chat in ${name}`} onClick={newChat}>
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -528,7 +521,7 @@ function ChatRow({ chat, current, workspace }: { chat: SessionSummary; current: 
         <span className="text-[10px] text-subtle group-hover:hidden">{relative(chat.updatedAt)}</span>
       )}
       <button
-        className="hidden text-subtle hover:text-accent group-hover:block"
+        className={cn("hidden text-subtle hover:text-accent group-hover:block", current && "touch-block")}
         title="Replay this chat (no model needed)"
         onClick={(e) => {
           e.stopPropagation();
@@ -539,7 +532,7 @@ function ChatRow({ chat, current, workspace }: { chat: SessionSummary; current: 
         <Play className="h-3.5 w-3.5" />
       </button>
       <button
-        className="hidden text-subtle hover:text-fg group-hover:block"
+        className={cn("hidden text-subtle hover:text-fg group-hover:block", current && "touch-block")}
         title="Export as JSON"
         onClick={(e) => {
           e.stopPropagation();
@@ -550,7 +543,7 @@ function ChatRow({ chat, current, workspace }: { chat: SessionSummary; current: 
         <Download className="h-3.5 w-3.5" />
       </button>
       <button
-        className="hidden text-subtle hover:text-err group-hover:block"
+        className={cn("hidden text-subtle hover:text-err group-hover:block", current && "touch-block")}
         onClick={(e) => {
           e.stopPropagation();
           void deleteSession(chat.id);
