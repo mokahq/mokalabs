@@ -41,13 +41,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.52",
-    "@ai-sdk/azure": "^4.0.68",
-    "@ai-sdk/google": "^4.0.67",
-    "@ai-sdk/openai": "^4.0.65",
-    "@ai-sdk/openai-compatible": "^3.0.47",
+    "@ai-sdk/anthropic": "^4.0.106",
+    "@ai-sdk/azure": "^4.0.129",
+    "@ai-sdk/google": "^4.0.122",
+    "@ai-sdk/openai": "^4.0.121",
+    "@ai-sdk/openai-compatible": "^3.0.93",
     "@modelcontextprotocol/client": "^2.2.0",
-    "ai": "^7.0.97",
+    "ai": "^7.0.177",
     "zod": "^4.6.5"
   }
 }
